@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Art House Capture</title>
+<style>
+:root{color-scheme:dark;--bg:#111315;--panel:#1b1e21;--field:#131517;--line:#35393d;--dim:#a5a9ad;--ink:#f5f3ee;--orange:#ff7948;--green:#7ed8a5;--mono:ui-monospace,"SFMono-Regular",Menlo,monospace}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+[hidden]{display:none!important}
+h1,h2,p{margin:0}
+button,input,textarea{font:inherit;color:inherit}
+button,label:has(input[type=radio]){cursor:pointer}
+button{border:1px solid var(--line);border-radius:9px;background:#262a2e;min-height:44px;font-weight:600;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:9px}
+button:enabled:hover{filter:brightness(1.16);border-color:#62666a}
+button:disabled{color:#92969a;background:#222529;cursor:default}
+:focus-visible,.types label:has(:focus-visible){outline:2px solid var(--orange);outline-offset:3px}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{border-bottom:1px solid var(--line)}
+.wrap{width:min(1240px,94%);margin:auto}
+.bar,.row,.connections,h1,.signal{display:flex;align-items:center;gap:12px}
+.bar,.row{justify-content:space-between}
+.bar{min-height:80px}
+h1{font-size:22px;letter-spacing:-.8px;line-height:1.1}
+h1 svg{width:36px;height:36px;color:var(--orange)}
+.connections{gap:24px;font-size:13px;color:var(--dim)}
+.signal{gap:8px}
+.signal:before{content:"";border-radius:50%;width:7px;height:7px;background:#80868b;box-shadow:0 0 0 4px #868b9017}
+.signal.on:before{background:var(--green);box-shadow:0 0 0 4px #7ed8a513}
+#key{font-size:13px;min-height:35px;padding:0 12px;color:var(--ink);background:transparent}
+#key svg{width:16px}
+main{display:grid;grid-template-columns:minmax(300px,31%) 1fr;gap:24px;padding:clamp(24px,4vh,48px) 0}
+.panel,dialog{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,2.2vw,30px)}
+.panel{display:flex;flex-direction:column;gap:24px}
+h2{font-size:24px;letter-spacing:-.7px;font-weight:600}
+.tag,.small,kbd,.num{font:600 11px/1.3 var(--mono);letter-spacing:1.2px;text-transform:uppercase}
+.tag{color:#b2b7bc;background:#282c30;padding:6px 9px;border-radius:5px}
+.tag.active{color:var(--green);background:#7ed8a511}
+.sub,.small,small{color:var(--dim)}
+.sub{font-size:14px;line-height:1.5}
+form{display:grid;gap:22px}
+fieldset{border:none;padding:0;margin:0;min-width:0}
+legend,.label{display:block;font-size:14px;font-weight:550;padding:0;margin-bottom:9px}
+.label small{font-size:12px;font-weight:400;margin-left:5px}
+.types,.slots{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+.types label{position:relative;border:1px solid #41454a;border-radius:10px;display:grid;justify-items:center;background:#222529;gap:10px;font-size:13px;font-weight:550;padding:20px 2px 14px}
+.types input{position:absolute;opacity:0}
+.types svg{width:36px;height:36px;stroke-width:1.4;color:#ced1d3}
+.types label:has(:checked){background:#ff794811;border-color:var(--orange);color:var(--orange)}
+.types input:checked+svg{color:inherit}
+.types label:has(:checked):after{content:"";position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--orange)}
+input:not([type=radio]),textarea{border:1px solid #41454a;background:var(--field);border-radius:8px;width:100%;padding:12px}
+input::placeholder,textarea::placeholder{color:#909599}
+#sku{font-family:var(--mono);text-transform:uppercase}
+textarea{resize:vertical;display:block;min-height:84px}
+.primary:enabled{background:var(--orange);border-color:var(--orange);color:#1c110c}
+.primary{min-height:50px}
+#start{width:100%}
+#details{display:grid;gap:18px;overflow-wrap:anywhere}
+#details p{margin-top:6px;white-space:pre-wrap}
+#itemSku{font:600 24px var(--mono)}
+#itemNote{max-height:180px;overflow:auto}
+#help{margin-top:auto;border-top:1px solid var(--line);padding-top:18px}
+.textbtn{padding:3px 0;min-height:30px;border:none;background:none;color:var(--dim);font-size:13px}
+.workspace{display:flex;flex-direction:column;gap:18px;min-width:0}
+.stage{position:relative;min-height:320px;flex:1 0 clamp(320px,44vh,560px);border-radius:16px;border:1px solid var(--line);overflow:hidden;isolation:isolate;
+ background:radial-gradient(ellipse at center,#252a2d77,transparent 78%),linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px),#171a1d;background-size:auto,36px 36px,36px 36px,auto;background-position:center}
+.stageTop{position:absolute;top:25px;left:28px;right:28px;display:flex;align-items:start;justify-content:space-between;z-index:1}
+#current{font-size:clamp(34px,3.4vw,48px);line-height:1.15;margin-top:5px;letter-spacing:-1.5px}
+#count{font:13px var(--mono);color:#c4c8cb}
+#stageLabel{color:var(--orange)}
+.art,#preview{position:absolute;inset:0;margin:auto;width:100%;height:100%;object-fit:contain}
+.art{height:68%;width:55%;color:#a5aaab;stroke-width:1.5;stroke-linecap:butt;top:5%}
+#preview{background:#0d0f10}
+.stage:has(#preview:not([hidden])) .stageTop{background:#121416e6;border-radius:10px;right:auto;gap:24px;top:12px;left:12px;padding:10px 16px}
+.stage:has(#preview:not([hidden])) #current{font-size:28px}
+#hint{position:absolute;bottom:18px;left:12px;right:12px;text-align:center;color:#bbc0c4;font-size:13px}
+.stage:has(#preview:not([hidden])) #hint{background:#121416e6;width:fit-content;padding:5px 10px;border-radius:6px;margin:auto}
+.slots{grid-template-columns:repeat(4,1fr)}
+.slots button{justify-content:start;position:relative;padding:12px;min-height:86px;text-align:left;gap:12px;background:var(--panel);color:var(--ink);min-width:0}
+.slots button[aria-pressed=true]{background:#ff79480d;border-color:var(--orange)}
+.slots button[aria-pressed=true] .num{color:var(--orange)}
+.slots button:disabled:not([aria-pressed=true]){color:#bdc1c4}
+.num,.slots img{display:grid;place-items:center;width:42px;height:56px;border-radius:5px;flex:none;object-fit:contain;background:#101214}
+.num{color:#a2a6aa;border:1px dashed #474c51;font-size:13px}
+.slots small{display:block;font-weight:400;font-size:12px;margin-top:2px}
+.slots .saved{color:var(--green)}
+.actions{display:grid;grid-template-columns:1.35fr 1fr;gap:12px}
+.actions button{min-height:56px;font-size:16px}
+kbd{font-size:10px;letter-spacing:1px;border:1px solid currentColor;padding:3px 5px;border-radius:4px;opacity:.8}
+#message{font-size:14px;color:var(--green);overflow-wrap:anywhere}
+#message.error{color:#ffab86}
+dialog{width:min(390px,92vw);color:inherit}
+dialog::backdrop{background:#0009}
+@media(max-width:1050px){
+ .slots button{padding:10px;gap:8px}
+ .num,.slots img{width:30px;height:44px}
+ .panel{padding:20px}
+ main{gap:16px}
+}
+@media(max-width:920px){
+ .slots button{flex-direction:column;text-align:center;gap:5px}
+ .num{height:auto;border:0;background:none}
+ .connections{gap:14px}
+ .stageTop{top:18px;left:20px;right:20px}
+ .art{height:56%}
+ kbd{display:none}
+}
+@media(max-width:760px){
+ .bar{flex-wrap:wrap;gap:14px;padding:16px 0}
+ h1{font-size:20px}
+ .connections{width:100%;font-size:12px}
+ #key{margin-left:auto}
+ main{grid-template-columns:minmax(0,1fr);padding:16px 0}
+ .wrap{width:92%}
+ .panel,form{gap:16px}
+ .workspace{gap:12px}
+ .types label{padding:12px 0}
+ .types svg{height:28px}
+ .stage{flex-basis:330px}
+ main.live .workspace{grid-row:1}
+ .slots{gap:6px}
+ .slots button{font-size:13px;padding:6px 0;min-height:78px}
+ .slots small{font-size:11px}
+ .actions{gap:8px;grid-template-columns:1fr 1fr}
+ .actions button{padding:6px;font-size:14px;gap:6px}
+ .actions svg{width:17px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+  <h1><svg viewBox="0 0 36 36" aria-hidden="true"><g stroke-width="2.4"><circle cx="18" cy="18" r="15.5"/><path d="M4 12h17.5M16.2 2.6 25 18M30.5 8.8 21.5 24M32 24H14.5M19.8 33.4 11 18M5.5 27.2 14.5 12"/></g></svg>Art House Capture</h1>
+  <div class="connections">
+    <span class="signal" id="intake">Connecting</span>
+    <span class="signal" id="camera">Camera offline</span>
+    <button id="key"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-9m-4 4 3 3m-6 0 2 2"/></svg>Token</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <aside class="panel">
+    <div class="row"><h2 id="heading">New session</h2><span class="tag" id="tag">Idle</span></div>
+    <p id="message" role="status" hidden></p>
+    <form id="newItem" autocomplete="off">
+      <fieldset><legend>Item type</legend>
+        <div class="types">
+          <label><input type="radio" name="kind" value="baseball_card" checked>
+            <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="14.5"/><path d="M6 10Q23 15 19 32M17 4Q13 21 30 26M8 14l2-4m2 7 3-4m0 8 4-3m-2 7 4-1M15 10h4m-4 6 4-2m-1 7 4-3m0 6 3-4m1 6 2-4"/></svg>
+            Baseball card</label>
+          <label><input type="radio" name="kind" value="memorabilia">
+            <svg viewBox="0 0 36 36"><g transform="rotate(-9 18 18)"><rect x="3" y="6" width="30" height="24" rx="2"/><path d="M3 11h30M3 25h30M9 6v5m6-5v5m6-5v5m6-5v5M9 25v5m6-5v5m6-5v5m6-5v5M18 11v14"/></g></svg>
+            Memorabilia</label>
+        </div>
+      </fieldset>
+      <label><span class="label">SKU</span><input id="sku" required placeholder="AHA-0001" pattern="[Aa][Hh][Aa]-[0-9]{4,}" title="AHA- followed by at least four digits" maxlength="32"></label>
+      <label><span class="label">Note <small>Optional</small></span><textarea id="note" rows="3" maxlength="2000" placeholder="Condition, edition, or details for Muse"></textarea></label>
+      <button id="start" class="primary" disabled>Start session <svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+    </form>
+    <div id="details" hidden>
+      <div><span class="small">SKU</span><p id="itemSku"></p></div>
+      <div><span class="small">Item type</span><p id="itemKind"></p></div>
+      <div id="noteRow"><span class="small">Note</span><p id="itemNote"></p></div>
+      <button id="abandon" class="textbtn">Abandon session</button>
+    </div>
+    <p class="sub" id="help">Use the SKU on the item’s physical label. Keep one session per item.</p>
+  </aside>
+  <section class="workspace" aria-label="Capture controls">
+    <div class="stage">
+      <img id="preview" alt="" hidden>
+      <div class="stageTop"><div><div class="small" id="stageLabel">First slot</div><h2 id="current">Front</h2></div><span id="count">0 / 4 saved</span></div>
+      <svg class="art" viewBox="0 0 320 270" aria-hidden="true">
+        <defs>
+          <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v5" stroke="#666c70" stroke-width="2"/></pattern>
+        </defs>
+        <path stroke="#747a7e" d="M34 43V21h22m208 0h22v22m0 184v22h-22m-208 0H34v-22M23 135h22m230 0h22M160 5v12m0 236v12"/>
+        <g id="cardArt">
+          <rect x="97" y="46" width="134" height="187" rx="5" fill="url(#hatch)" stroke="#686e71" transform="rotate(9 164 139)"/>
+          <g transform="rotate(-8 156 135)">
+            <rect x="86" y="39" width="134" height="187" rx="5" fill="#25292c"/>
+            <path d="M96 49h114v143H96zM96 204h72m-72 8h52m52-10v11m5-11v11m-10-11v11"/>
+            <path d="m97 125 73-75h39v18L97 182z" fill="url(#hatch)" stroke="none"/>
+            <circle cx="153" cy="120" r="36" fill="#25292c" stroke-width="2.5"/>
+            <path d="M122 102q38 15 29 54m4-72q-8 40 29 54" stroke="#ff875c" stroke-width="2.4"/>
+            <path d="m127 110 5-9m1 13 6-8m0 14 7-7m-4 13 10-4m-7 12 11-3m-9 12 10-1m-8-48 10 1m-10 8 10-1m-8 11 10-4m-6 12 10-5m-4 12 7-8m0 13 6-8m1 12 5-9" stroke="#ff875c"/>
+            <path d="m121 148-14 14m20-9-20 20m27-15-11 11m57-82 15-15m-8 20 12-12" stroke-width="2"/>
+          </g>
+        </g>
+        <g id="filmArt" style="display:none">
+          <g transform="rotate(-7 160 135)">
+            <rect x="58" y="61" width="204" height="148" rx="5" fill="#24282b"/>
+            <path d="M64 72h194m-194 126h194" stroke-width="7" stroke-dasharray="10 8"/>
+            <path d="M68 83h184v104H68zM68 166l50-48 44 40 23-21 67 46M99 187l57-56 16 17" fill="url(#hatch)"/>
+            <circle cx="201" cy="113" r="16" stroke="#ff875c" stroke-width="2"/>
+          </g>
+        </g>
+      </svg>
+      <p id="hint" role="status">Start a session to capture photos.</p>
+    </div>
+    <div class="slots" id="slots" aria-label="Photo slots"></div>
+    <div class="actions">
+      <button id="capture" class="primary" disabled><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg><span id="captureLabel">Capture</span><kbd>Space</kbd></button>
+      <button id="finish" disabled>Send to Muse <svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8-8-3Zm8 3L21 3"/></svg></button>
+    </div>
+    <button class="textbtn" id="cancel" hidden>Cancel pending capture</button>
+  </section>
+</main>
+<dialog id="access">
+  <form id="auth" autocomplete="off">
+    <h2>Intake token</h2>
+    <p class="sub">Enter the token configured on the Mac. It stays in this tab until you clear it or close the tab.</p>
+    <input id="token" type="password" aria-label="Intake token" autocomplete="off" placeholder="Optional on loopback">
+    <div class="row"><button type="button" id="clear">Clear</button><button class="primary">Connect</button></div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const form = $("newItem");
+const names = {baseball_card:"Baseball card", memorabilia:"Memorabilia"};
+const examples = {baseball_card:["front","back","corners","serial"], memorabilia:["front","back","detail","damage"]};
+const title = value => value[0].toUpperCase() + value.slice(1);
+let state = null, busy = false, online = false, polling = false, revision = 0;
+let createKey = null;
+const thumbs = new Map();
+
+function message(text, error=false) {
+  $("message").textContent = text;
+  $("message").hidden = !text;
+  $("message").classList.toggle("error", error);
+}
+
+async function request(path, data, photo=false) {
+  const headers = {};
+  const token = sessionStorage.getItem("intakeToken");
+  if (token) headers["X-Intake-Token"] = token;
+  const options = {headers, cache:"no-store", redirect:"error", signal:AbortSignal.timeout(10000)};
+  if (data !== undefined) {
+    options.method = "POST";
+    options.body = JSON.stringify(data);
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch(path, options);
+  if (response.status === 401) throw new Error("Check the intake token and connect again.");
+  if (!response.ok) throw new Error((await response.json()).error || "Request failed.");
+  return photo ? response.blob() : response.json();
+}
+
+function connectivity(ok, camera=false) {
+  online = ok;
+  $("intake").textContent = ok ? "Intake online" : "Intake unavailable";
+  $("intake").classList.toggle("on", ok);
+  $("camera").textContent = camera ? "Camera online" : "Camera offline";
+  $("camera").classList.toggle("on", camera);
+}
+
+const buttons = Array.from({length:4}, (_, i) => {
+  const button = document.createElement("button");
+  button.innerHTML = '<span class="num"></span><img hidden alt=""><span><span class="name"></span><small></small></span>';
+  button.querySelector(".num").textContent = "0" + (i+1);
+  button.onclick = () => act("select-slot", {slot:button.dataset.slot});
+  $("slots").append(button);
+  return button;
+});
+
+function releasePhotos() {
+  for (const item of thumbs.values()) if (item.url) URL.revokeObjectURL(item.url);
+  thumbs.clear();
+}
+
+async function thumbnail(id, slot, version) {
+  const key = id + "/" + slot + "/" + version;
+  const old = thumbs.get(slot);
+  if (old?.key === key) return;
+  if (old?.url) URL.revokeObjectURL(old.url);
+  const item = {key};
+  thumbs.set(slot, item);
+  try {
+    const blob = await request("/sessions/" + encodeURIComponent(id) + "/photos/" + encodeURIComponent(slot), undefined, true);
+    if (thumbs.get(slot) !== item) return;
+    item.url = URL.createObjectURL(blob);
+    render();
+  } catch (error) {
+    if (thumbs.get(slot) !== item) return;
+    message("Preview unavailable. " + error.message, true);
+    setTimeout(() => { if (thumbs.get(slot) === item) thumbs.delete(slot); }, 4000);
+  }
+}
+
+function render() {
+  const live = Boolean(state?.id);
+  const kind = live ? state.item_type : form.elements.kind.value;
+  const slots = live ? state.slots : examples[kind];
+  const saved = live ? state.uploaded_slots : [];
+  const slot = live ? state.current_slot : slots[0];
+  const pending = state?.pending_capture;
+  const waiting = pending || state?.unconfirmed;
+  const locked = !online || busy || !live || Boolean(waiting);
+  document.querySelector("main").classList.toggle("live", live);
+  form.hidden = live;
+  $("details").hidden = !live;
+  $("heading").textContent = live ? "Session details" : "New session";
+  $("tag").textContent = live ? "Active" : "Idle";
+  $("tag").classList.toggle("active",live);
+  $("start").disabled = !online || busy;
+  $("key").disabled = busy;
+  $("abandon").disabled = busy || !online;
+  if (live) {
+    $("itemSku").textContent = state.sku;
+    $("itemKind").textContent = names[kind];
+    $("noteRow").hidden = !state.note;
+    $("itemNote").textContent = state.note;
+    for (const s of saved) thumbnail(state.id, s, state.versions[s]);
+  }
+  $("help").textContent = live
+    ? "Select a saved photo to retake it. Sending queues this item for Muse. Nothing is listed on eBay."
+    : "Use the SKU on the item’s physical label. Keep one session per item.";
+  $("count").textContent = saved.length + " / " + slots.length + " saved";
+  $("current").textContent = slot ? title(slot) : "All slots saved";
+  $("stageLabel").textContent = !live ? "First slot" : !slot ? "Ready to send" :
+    saved.includes(slot) && !state.unconfirmed ? "Retake" : "Current slot";
+  const url = thumbs.get(slot)?.url;
+  $("preview").hidden = !url;
+  if (url) {
+    if ($("preview").src !== url) $("preview").src = url;
+    $("preview").alt = "Saved " + slot;
+  } else $("preview").removeAttribute("src");
+  document.querySelector(".art").style.display = url ? "none" : "";
+  $("cardArt").style.display = kind === "baseball_card" ? "" : "none";
+  $("filmArt").style.display = kind === "memorabilia" ? "" : "none";
+  const hint = !live ? "Start a session to capture photos." :
+    state.unconfirmed ? "Photo uploaded. Waiting for camera confirmation." :
+    pending ? "Capture queued. Waiting for the camera phone." :
+    !slot ? "Review the photos below or send to Muse." :
+    saved.includes(slot) ? "Saved photo · Capture again to replace it." :
+    state.camera_connected ? "Press the shutter or use Capture." : "Camera offline · Capture will queue a request.";
+  if ($("hint").textContent !== hint) $("hint").textContent = hint;
+  buttons.forEach((button, i) => {
+    const s = slots[i], current = s === slot, uploaded = saved.includes(s);
+    const img = button.querySelector("img"), src = thumbs.get(s)?.url;
+    button.disabled = locked;
+    button.dataset.slot = s;
+    button.setAttribute("aria-pressed", String(current));
+    button.querySelector(".name").textContent = title(s);
+    button.querySelector(".num").hidden = Boolean(src);
+    img.hidden = !src;
+    if (src && img.src !== src) img.src = src;
+    if (!src) img.removeAttribute("src");
+    const status = button.querySelector("small");
+    status.textContent = uploaded ? "Saved" : current && live ? "Current" : "Missing";
+    status.classList.toggle("saved",uploaded);
+  });
+  $("captureLabel").textContent = waiting ? "Waiting" : saved.includes(slot) ? "Retake" : "Capture";
+  $("capture").disabled = locked || !slot;
+  $("finish").disabled = locked || !saved.length;
+  $("cancel").hidden = !pending || Boolean(state.unconfirmed);
+  $("cancel").disabled = busy || !online;
+}
+
+function apply(next) {
+  if (next.id !== state?.id) releasePhotos();
+  state = next;
+  connectivity(true, next.camera_connected);
+  render();
+}
+
+async function refresh() {
+  if (busy || polling) return;
+  const ticket = revision;
+  polling = true;
+  try {
+    const next = await request("/station");
+    if (ticket !== revision) return;
+    if (!online) message("");
+    apply(next);
+  } catch (error) {
+    if (ticket !== revision) return;
+    connectivity(false);
+    message(error.message, true);
+    render();
+  } finally { polling = false; }
+}
+
+async function act(action, data) {
+  if (busy || !online) return;
+  const path = action ? "/station/sessions/" + encodeURIComponent(state.id) + "/" + action : "/station/sessions";
+  busy = true;
+  revision++;
+  message("");
+  render();
+  try {
+    const next = await request(path, data);
+    if (!action) {
+      createKey = null;
+      $("sku").value = $("note").value = "";
+    }
+    if (next.status === "capturing") apply(next);
+    else {
+      apply({id:null, camera_connected:next.camera_connected});
+      message(next.sku + (next.status === "abandoned" ? " closed. Files preserved." : " saved for Muse."));
+    }
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    busy = false;
+    render();
+    refresh();
+  }
+}
+
+form.oninput = () => { createKey = null; };
+form.onchange = render;
+form.onsubmit = event => {
+  event.preventDefault();
+  createKey ||= Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  act("", {item_type:form.elements.kind.value, sku:$("sku").value.toUpperCase(),
+           note:$("note").value, client_request_id:createKey});
+};
+$("capture").onclick = () => act("capture", {slot:state.current_slot});
+$("cancel").onclick = () => act("cancel-capture", {capture_seq:state.pending_capture.seq});
+$("abandon").onclick = () => {
+  if (confirm("Abandon " + state.sku + "? Files will be kept and nothing sent to Muse.")) act("abandon", {confirm:true});
+};
+$("finish").onclick = () => {
+  const missing = state.slots.filter(s => !state.uploaded_slots.includes(s));
+  if (missing.length && !confirm("Send " + state.sku + " without " + missing.join(", ") + "? You cannot retake photos after sending.")) return;
+  act("finish", {allow_missing:missing.length > 0});
+};
+document.addEventListener("keydown", event => {
+  if (event.code !== "Space" || event.target.closest("input, textarea, select, [contenteditable], dialog") ||
+      event.altKey || event.ctrlKey || event.metaKey || $("access").open) return;
+  if (event.target.closest("button") && !event.target.closest("#capture, #slots")) return;
+  event.preventDefault();
+  if (!event.repeat && !$("capture").disabled) $("capture").click();
+});
+$("key").onclick = () => { $("access").showModal(); $("token").focus(); };
+function connect(value) {
+  revision++;
+  if (value) sessionStorage.setItem("intakeToken", value);
+  else sessionStorage.removeItem("intakeToken");
+  $("access").close();
+  releasePhotos();
+  state = null;
+  connectivity(false);
+  render();
+  refresh();
+}
+$("access").onclose = () => { $("token").value = ""; };
+$("auth").onsubmit = event => { event.preventDefault(); connect($("token").value); };
+$("clear").onclick = () => connect("");
+render();
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
