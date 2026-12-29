@@ -55,7 +55,6 @@ struct CameraPhoneView: View {
                     log = "Shot \(slot) ✓"
                 }
             }
-        }
             peer.onUploadCommand = { itemType, note in
                 Task { await upload(itemType: itemType, note: note) }
             }

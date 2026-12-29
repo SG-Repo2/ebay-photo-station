@@ -1,0 +1,40 @@
+# Local inventory and temporary uploads
+/intake/
+/tracker/*.xlsx
+/tracker/*.xlsm
+/mock-uploads/
+/tmp/
+/uploads/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# macOS and Xcode (keep shared schemes and project settings)
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+*.dSYM/
+*.xcresult/
+
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+*.local.xcconfig
+*.p12
+*.p8
+*.mobileprovision
+*.pem
+*.token
+secrets.json

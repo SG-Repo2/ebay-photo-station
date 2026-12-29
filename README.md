@@ -25,14 +25,48 @@ POST /sessions/<id>/complete        -> manifest written, status=awaiting_muse
 GET  /sessions                      list sessions + status
 ```
 
-Optional shared secret: set `INTAKE_TOKEN` on the server, send `X-Intake-Token` header.
-Required before exposing beyond localhost/LAN. For remote upload use Tailscale, not port-forwarding.
+Use this server only on loopback or a trusted private LAN. The default bind
+address listens on all interfaces. Specify `--host 127.0.0.1` for Mac-only
+use or bind to the Mac's LAN address for phone testing. Never expose intake
+publicly or forward its port. HTTP provides no transport encryption.
+Setting `INTAKE_TOKEN` requires the matching `X-Intake-Token` header on every
+request, including health checks. The mock client reads the same environment
+variable. The phone still needs a token settings screen.
+
+### Intake behavior and recovery
+
+- POST accepts JSON objects up to 64 KiB. The optional source, item type and
+  note must be strings. PUT accepts JPEGs up to 25 MiB. The server checks
+  start, scan and end markers. It does not decode pixels or guarantee the
+  entire file is valid. Card slots include `corners` and `serial`.
+- Use one server process per intake directory. Retakes replace the same slot
+  only while `capturing`. A closed session rejects PUT with 409. Repeating
+  completion returns the existing status and leaves its timestamp unchanged.
+  Creating a new session still creates a separate ID.
+- Each file is replaced atomically. A manifest write failure rolls back the
+  photo. A crash between replacements can leave an unlisted new photo or a
+  retake with a hidden `photos/.<slot>.previous` backup. Completion blocks on
+  a pending retake backup. Stop the server, preserve the folder and compare
+  both images with the manifest before deciding which version to keep.
+  Listing skips unreadable manifests and logs a warning.
+
+### Safe integration tests
+
+From the repository root, run the Python standard-library suite.
+
+```bash
+python3 -B -m unittest discover -s tests -v
+```
+
+It starts temporary loopback servers on automatically assigned ports and
+runs the mock uploader with two synthetic JPEGs. It requires no running
+server, real photos, tracker, external network or Xcode.
 
 ## Run it
 
 ```bash
-# terminal 1 — intake server (on the MacBook for iPhone testing)
-cd ebay-photo-station && python3 server/intake.py --port 8787
+# terminal 1 — Mac-only manual run, writes to the real intake directory
+cd ebay-photo-station && python3 server/intake.py --host 127.0.0.1 --port 8787
 
 # terminal 2 — smoke test without a phone
 python3 tools/mock_upload.py --server http://localhost:8787 ~/path/to/front.jpg ~/path/to/back.jpg
