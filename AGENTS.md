@@ -123,7 +123,7 @@ vendor account, private chat history or additional package is required.
 Work in small changes. Reproduce defects with isolated tests where practical.
 Use the smallest relevant check first, then run the affected suites. Review the
 final diff, including new files, and confirm no private data or unexpected writes.
-Distinguish a syntax check, a simulator build and a physical two-phone test.
+Distinguish a syntax check, a simulator build and a physical camera-phone/shutter test.
 Zero discovered tests provide no coverage.
 
 Append the appropriate event before leaving. Report the result, paths changed,

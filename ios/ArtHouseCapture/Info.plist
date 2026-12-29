@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>Art House Capture</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Photograph items on the stage and show the live camera preview.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Choose an item photo in Solo mode when the camera is unavailable.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect to the intake Mac and discover a nearby phone in Dual mode.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_arthouse-cap._tcp</string>
+        <string>_arthouse-cap._udp</string>
+    </array>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+</dict>
+</plist>

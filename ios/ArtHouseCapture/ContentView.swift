@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 
 /// One item = one session: front / back / detail / damage, then Send.
 /// Muse identifies, comps, and drafts from there; nothing posts without approval.
@@ -13,10 +12,9 @@ struct ContentView: View {
     @State private var photos: [String: UIImage] = [:]
     @State private var activeSlot: String?
     @State private var showCamera = false
-    @State private var pickerItem: PhotosPickerItem?
     @State private var note = ""
-    @State private var serverURL = UserDefaults.standard.string(forKey: "serverURL")
-        ?? "http://192.168.1.20:8787"
+    @AppStorage("serverURL") private var serverURL = ""
+    @State private var showSettings = false
     @State private var status = ""
     @State private var sending = false
 
@@ -50,10 +48,9 @@ struct ContentView: View {
                     TextField("Note for Muse (optional, e.g. 'complete set, box worn')", text: $note)
                 }
                 Section("Intake server") {
-                    TextField("http://<macbook-ip>:8787", text: $serverURL)
-                        .autocapitalization(.none).keyboardType(.URL)
-                        .onChange(of: serverURL) {
-                            UserDefaults.standard.set(serverURL, forKey: "serverURL")
+                    Button(serverURL.isEmpty ? "Configure Mac" : serverURL) { showSettings = true }
+                        .sheet(isPresented: $showSettings) {
+                            StationSettings(address: serverURL, volumeTest: .constant(false), station: false)
                         }
                 }
                 Section {
@@ -73,14 +70,13 @@ struct ContentView: View {
     }
 
     func send() async {
-        guard let url = URL(string: serverURL) else { status = "Bad server URL"; return }
         sending = true; status = ""
         do {
-            let id = try await Uploader(baseURL: url).uploadSession(photos: photos, note: note, itemType: itemType)
-            status = "Sent ✓ session \(id). Muse will draft it for your approval."
+            let id = try await Uploader(settings: IntakeSettings.load(serverURL)).uploadSession(photos: photos, note: note, itemType: itemType)
+            status = "Sent ✓ session \(id). Awaiting Muse."
             photos = [:]; note = ""
         } catch {
-            status = "Failed: \(error.localizedDescription). Is intake.py running on that IP?"
+            status = "Failed: \(error.localizedDescription)."
         }
         sending = false
     }

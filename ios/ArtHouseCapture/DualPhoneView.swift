@@ -1,28 +1,30 @@
 import SwiftUI
 
-/// Root: pick this phone's role. Same app on both phones.
-/// - Camera: spare iPhone on the tripod, fixed overhead. Shoots on command,
-///   uploads the session to the intake server.
-/// - Remote: phone in hand. Big capture button, slot picker, thumbnails,
-///   Send to Muse. Replaces the lost tripod button.
 struct RootView: View {
-    @State private var role: String?
+    enum Mode: String, CaseIterable {
+        case station = "Station"
+        case solo = "Solo"
+        case camera = "Dual · Camera"
+        case remote = "Dual · Remote"
+    }
+    @State private var mode = Mode.station
+
     var body: some View {
-        if let role {
-            if role == "camera" { CameraPhoneView() }
-            else if role == "remote" { RemotePhoneView() }
-            else { ContentView() }   // solo mode (original single-phone flow)
+        if mode == .station {
+            StationView(mode: $mode)
         } else {
-            VStack(spacing: 16) {
-                Text("Art House Capture").font(.title.bold())
-                Text("What is this phone?").foregroundStyle(.secondary)
-                Button("Camera — on the tripod") { role = "camera" }
-                    .buttonStyle(.borderedProminent)
-                Button("Remote — in my hand") { role = "remote" }
-                    .buttonStyle(.borderedProminent)
-                Button("Solo — just this phone") { role = "solo" }
-                    .buttonStyle(.bordered)
-            }.padding()
+            VStack(spacing: 0) {
+                HStack {
+                    Button { mode = .station } label: { Label("Station", systemImage: "chevron.left") }
+                    Spacer()
+                    Text(mode.rawValue).font(.headline)
+                }.padding(.horizontal).frame(height: 44)
+                switch mode {
+                case .camera: CameraPhoneView()
+                case .remote: RemotePhoneView()
+                default: ContentView()
+                }
+            }
         }
     }
 }
@@ -31,14 +33,15 @@ struct CameraPhoneView: View {
     @StateObject private var peer = PeerSession(role: .camera)
     @StateObject private var camera = CameraCapture()
     @State private var photos: [String: UIImage] = [:]
-    @AppStorage("serverURL") private var serverURL = "http://192.168.1.20:8787"
+    @AppStorage("serverURL") private var serverURL = ""
     @State private var log = "Mount me overhead, frame the stage, leave me."
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            CameraPreview(session: camera.session).ignoresSafeArea()
+            CameraPreview(session: camera.session)
             VStack(spacing: 6) {
                 Text(peer.status).font(.headline)
+                if let error = camera.problem { Text(error.localizedDescription) }
                 Text(log).font(.footnote)
                 Text("Shots: \(photos.keys.sorted().joined(separator: ", "))")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -60,14 +63,13 @@ struct CameraPhoneView: View {
             }
             peer.onReset = { photos = [:] }
         }
-        .onDisappear { peer.stop() }
+        .onDisappear { camera.stop(); peer.stop() }
     }
 
     // Upload triggered from the remote's "Send to Muse" button:
     func upload(itemType: String, note: String) async {
-        guard let url = URL(string: serverURL) else { return }
         do {
-            let id = try await Uploader(baseURL: url)
+            let id = try await Uploader(settings: IntakeSettings.load(serverURL))
                 .uploadSession(photos: photos, note: note, itemType: itemType)
             peer.sendSent(sessionId: id); photos = [:]; log = "Sent ✓ \(id)"
         } catch { peer.sendError(error.localizedDescription) }

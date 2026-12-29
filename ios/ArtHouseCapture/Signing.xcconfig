@@ -1,0 +1,2 @@
+// Optional, ignored override for DEVELOPMENT_TEAM and PRODUCT_BUNDLE_IDENTIFIER.
+#include? "Signing.local.xcconfig"

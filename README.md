@@ -2,14 +2,13 @@
 
 The primary setup pairs a **desktop web controller on the Mac** with an
 overhead camera-only iPhone and a detachable Bluetooth volume-up shutter.
-The Mac serves the controller and owns session state. The camera phone will
-keep the original photos, show a preview and upload JPEGs over the trusted LAN.
+The Mac serves the controller and owns session state. The camera phone keeps
+original JPEGs, shows a preview and uploads over the trusted LAN.
 
-**Available now (DESKTOP-01)** — The Mac controller, persistent station API
-and isolated integration tests. The camera-station client, custom-app shutter
-handling, Xcode build and physical tests are next (DESKTOP-02). Sean verified
-the shutter raises volume and triggers Apple Camera. Pair it only to the
-camera phone. Apple Camera alone cannot upload into this station.
+Open [the iPhone project](ios/ArtHouseCapture.xcodeproj) in Xcode. Station is
+the default mode. Use the Station menu for Solo, Dual Camera or Dual Remote.
+A successful build or a shutter that works in Apple Camera does not establish
+that the custom app passes the [physical test](#physical-station-test).
 
 ## Run the desktop controller
 
@@ -46,7 +45,7 @@ server resumes the current station session.
 ### Network boundary
 
 Use loopback or a trusted private LAN only. The default host listens on all
-interfaces, so always specify `--host`. For future phone testing, bind to
+interfaces, so always specify `--host`. For phone testing, bind to
 the Mac's specific LAN address and open `http://<mac-lan-address>:8787/control`
 on the Mac. **Set INTAKE_TOKEN before binding to a LAN address** using a
 private environment variable. Never expose intake publicly or configure
@@ -55,8 +54,133 @@ router port-forwarding. HTTP does not encrypt photos or tokens.
 The static `GET /control` shell contains no session data and is available
 so the browser can ask for a token. When `INTAKE_TOKEN` is set, every API
 request including health, heartbeat and JPEG reads requires `X-Intake-Token`.
-The mock client reads the same environment variable. Existing iOS fallback
-screens still need token configuration.
+The mock client reads the same environment variable. Solo and Dual Camera use the
+same saved Mac address and Keychain token as Station.
+
+## Set up the iPhone
+
+1. Open `ios/ArtHouseCapture.xcodeproj` in Xcode. Choose the shared
+   **ArtHouseCapture** scheme and the camera iPhone. The app targets iOS 17.2
+   or later for [system capture events](https://developer.apple.com/documentation/avkit/avcaptureeventinteraction).
+   The project includes both app and hosted XCTest targets. No generator or
+   additional Swift packages are required.
+2. Sean connects and unlocks the phone, handles Trust prompts, signs in under
+   Xcode Settings → Accounts, and selects a Team with automatic signing under
+   **Targets → ArtHouseCapture → Signing & Capabilities**. Use a unique bundle
+   identifier if the placeholder is unavailable. Keep the same identifier
+   across installs to preserve access to originals and Keychain.
+3. Keep local signing values in the ignored
+   `ios/ArtHouseCapture/Signing.local.xcconfig`. The shared config includes
+   it when present. Use one assignment per line for `DEVELOPMENT_TEAM` and,
+   if needed, `PRODUCT_BUNDLE_IDENTIFIER`. The Signing editor can also write
+   these settings into the project. Check the diff and keep private values,
+   signing identities, profiles and Xcode user data out of version control.
+4. On the phone enable **Settings → Privacy & Security → Developer Mode**,
+   restart and confirm. Run the app in Xcode. Handle any developer trust
+   prompts on the phone. Allow Camera and Local Network access. If denied,
+   change the permission under **Privacy & Security** and reopen Station.
+5. Pair the liphisy shutter only to the camera phone. Forget it on the
+   main phone if present. Allow the camera to settle on the lit stage.
+   Rotate to the desired orientation before mounting the phone overhead.
+   Flash and torch stay off.
+6. In **Connect to Mac** or the gear, enter the Mac base URL, for example
+   `http://mac.local:8787` with the actual Mac hostname and port, or use the
+   Mac's private IPv4 address. Omit `/control`. Enter the same token on both
+   devices. Tap **Test Connection** (checks `/health` and `/station`), then
+   **Save**. The URL is local app preferences data. The token goes in the
+   device-only Keychain for that address. Changing the URL clears the entry
+   field. Use a nonempty token with no spaces on the LAN.
+7. Leave Station in the foreground. It polls about every 750 ms and sends
+   a heartbeat every two seconds. It keeps the display awake during a session.
+   Settings, switching modes and backgrounding pause the station. Return
+   to Station to resume. A pending desktop request for the selected slot
+   takes priority over a simultaneous shutter or screen press. While a shot
+   is being processed, extra presses are ignored.
+
+### Disposable LAN setup
+
+For physical testing, use only a trusted private network and a fresh temporary
+directory. The following runs a copy of the unchanged server and controller
+in a private test directory. Run in zsh at the repository root. Use the Mac's
+specific Wi-Fi IPv4 address, which can be found in System Settings → Wi-Fi →
+Details → TCP/IP. Keep the same directory and port for a restart test.
+
+```zsh
+test_root=$(mktemp -d)
+mkdir "$test_root/server"
+cp server/intake.py server/control.html "$test_root/server/"
+read "mac_ip?Mac private Wi-Fi IPv4 address: "
+read -s "INTAKE_TOKEN?Private test token: "
+echo
+export INTAKE_TOKEN
+[[ -n "$INTAKE_TOKEN" && -n "$mac_ip" && "$mac_ip" != 0.0.0.0 ]] &&
+  python3 -B "$test_root/server/intake.py" --host "$mac_ip" --port 8787
+```
+
+Open `http://<mac-lan-address>:8787/control` on the Mac. Enter the test token
+via **Token**. Use the same address without the path on the phone. If the Mac
+firewall asks about incoming connections, Sean handles that prompt. Stop the
+test server with Ctrl-C and run `unset INTAKE_TOKEN` when finished. Keep
+disposable data separate from the repository and live inventory.
+
+### Physical station test
+
+Use a blank card or non-inventory prop and disposable SKUs only.
+
+1. Before starting an item, check that the phone shows **IDLE** and the Mac
+   shows recent camera contact. Check preview framing and rotation.
+2. Start Baseball card with a disposable SKU. Press the paired shutter once
+   for each of front, back, corners and serial. Verify one new thumbnail and
+   one advance per press. Check **COMPLETE**, then **Send to Muse**. Verify
+   one manifest with all four slots and `awaiting_muse` in the test directory.
+3. Start Memorabilia under a second SKU. Open phone settings, queue a desktop
+   capture, cancel it, then close settings. Confirm no shot or slot advance.
+   Use **Capture** or Space for one shot and the phone button for another.
+   Select an uploaded slot, change the prop and retake it. Check only that
+   thumbnail and version change.
+4. Interrupt Wi-Fi or restart the disposable server mid-session. If a PUT
+   already succeeded, verify confirmation resumes for the same version. Check
+   for no duplicate session, repeated exposure or lost confirmed photo.
+   Finish the remaining slots. Confirm the originals are present in the app
+   container, including the earlier version of the retake.
+5. If the paired shutter changes volume but fails to take a photo, verify
+   the live preview and active slot first. The **Test volume-up fallback**
+   switch is for a supervised physical test only. It replaces system capture
+   handling until switched off or the app relaunches. Check one shot per
+   press, baseline restoration, rapid presses and normal buttons after leaving
+   Station. Volume HUD suppression and access to the system volume slider
+   depend on iOS. Use the screen or desktop button if either method fails.
+
+### Recovery and original retention
+
+The phone reserves each desktop sequence in a per-session journal before
+exposure and saves the original JPEG atomically under
+`Library/Application Support/Station/<session-id>/` in its app sandbox.
+There is **no automatic deletion**, even after confirmation, retakes,
+cancellation, abandonment or finish. Keep enough free storage. Do not uninstall
+the app to troubleshoot. The files are protected while locked and excluded
+from backup. Review or export originals separately before any manual cleanup.
+
+A failed PUT reuses the saved bytes. A server-side `unconfirmed` upload needs
+only confirmation. The Mac commits the replacement JPEG and version at
+successful PUT, rolls back a failed write, then advances on photo-complete.
+The prior phone original remains available. If a capture was interrupted
+before a JPEG was saved, cancel the pending desktop command and issue a new
+one. A cancelled command cannot become a shutter retry. Review any interrupted
+retake backups on the Mac using the recovery instructions below.
+
+### Build and test
+
+From the repository root, use an installed simulator destination. For example:
+
+```sh
+swiftc -frontend -parse ios/ArtHouseCapture/*.swift ios/ArtHouseCaptureTests/*.swift
+xcodebuild -project ios/ArtHouseCapture.xcodeproj -scheme ArtHouseCapture -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' build
+xcodebuild -project ios/ArtHouseCapture.xcodeproj -scheme ArtHouseCapture -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO test
+```
+
+The tests use a fake camera, temporary originals and a simulated Mac.
+Use the physical checklist above to verify hardware and Wi-Fi.
 
 ## Station API
 
@@ -188,18 +312,11 @@ White Sox PC cards that should never be listed.
 
 ## Fallback capture modes
 
-**Solo** uses the original single-phone capture or photo-picker flow.
-**Dual-iPhone** keeps a handheld Remote and a mounted Camera. Both use
-the original intake API and do not consume desktop commands. These Swift
-sources still need an Xcode project, signing and physical verification.
-Configure camera, photo library and local network usage descriptions,
-Bonjour services and local HTTP access for the fallback app.
-
-In dual mode, use the same app on both phones. Spare iPhone = Camera (tripod, fixed overhead,
-AVCapture, shoots on command, uploads to intake). Main iPhone = Remote
-(big capture button, auto-advancing slots, thumbnails, Send to Muse).
-Link: MultipeerConnectivity (local WiFi/Bluetooth, no internet/account).
-Info.plist needs: NSCameraUsageDescription, NSLocalNetworkUsageDescription,
-NSBonjourServices = [_arthouse-cap._tcp, _arthouse-cap._udp].
-Note: code is scaffold-grade, not yet compiled on a device — expect a
-first-build fix pass in Xcode.
+**Solo** uses the original single-phone camera or photo picker. Configure
+the Mac in Solo or Station before sending. **Dual · Camera** uses the saved
+Mac connection and takes photos on command. Select **Dual · Remote** on the
+handheld phone for the shutter, slot picker, thumbnails and Send to Muse.
+The two phones communicate via MultipeerConnectivity. Use a trusted space
+with just these peers. The camera accepts nearby invitations automatically.
+Both fallback flows use the original intake API independently of the desktop
+session. Finish any unsent work before switching modes.

@@ -1,0 +1,502 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		12F279587EF99A1D8A451459 /* Uploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B84BEB7068F539733E6FB21 /* Uploader.swift */; };
+		2A9FDF01E7EC3373C5F362FA /* StationAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 952E38DE4F725C8E30CC514C /* StationAPI.swift */; };
+		376C6F58B0302AA49054C903 /* ArtHouseCaptureApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 934E4C8C0937D008378A2419 /* ArtHouseCaptureApp.swift */; };
+		435CEC3591A66AABE8F1D946 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 894C4AD072344274D26E9252 /* Foundation.framework */; };
+		5245AD4CA401ACF79A1C7EF2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5678745CD63CC7CCF8B5702 /* ContentView.swift */; };
+		7358811EFAC68586FFB95F89 /* CameraCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C44E644F943F8F8D48864764 /* CameraCapture.swift */; };
+		7AE966807261E8350E5FB088 /* StationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2C0CF89A6DCA3EF1B9B60E3 /* StationEngine.swift */; };
+		84EA83D307A89745C5C9DC14 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 894C4AD072344274D26E9252 /* Foundation.framework */; };
+		A1973E1C6BB96F43FA51B8D6 /* StationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF97204C855BD25661B2B448 /* StationTests.swift */; };
+		AD72CBF93F1C9928286A49BD /* StationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7390602E230FD0C8C97456 /* StationView.swift */; };
+		AF442D36A0B0E49D57CBAD5E /* Shutter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A53CB1B2B78328507885220 /* Shutter.swift */; };
+		BA7DC15016633141C7F18FBD /* DualPhoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50BC364C0AFED13D84914395 /* DualPhoneView.swift */; };
+		FD69422BA7AF0A8B6C2A9590 /* PeerSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 617B270A56A188C744FDB094 /* PeerSession.swift */; };
+		FFD2772A494B78EAA6783FAA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 83B76EED121A8B4515CB7577 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C0095099E444695AE9B6ABEB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6EB341491C9AD3AD7D0E72D1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 49455752A04CFBA06C4031B1;
+			remoteInfo = ArtHouseCapture;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		17B955CB5BFD1899E7C3868F /* Signing.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		1A53CB1B2B78328507885220 /* Shutter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Shutter.swift; sourceTree = "<group>"; };
+		50BC364C0AFED13D84914395 /* DualPhoneView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DualPhoneView.swift; sourceTree = "<group>"; };
+		617B270A56A188C744FDB094 /* PeerSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PeerSession.swift; sourceTree = "<group>"; };
+		6CDA2137CAA3E6114B4F3C2A /* ArtHouseCapture.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ArtHouseCapture.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		83B76EED121A8B4515CB7577 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		894C4AD072344274D26E9252 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		8B84BEB7068F539733E6FB21 /* Uploader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Uploader.swift; sourceTree = "<group>"; };
+		934E4C8C0937D008378A2419 /* ArtHouseCaptureApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArtHouseCaptureApp.swift; sourceTree = "<group>"; };
+		952E38DE4F725C8E30CC514C /* StationAPI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StationAPI.swift; sourceTree = "<group>"; };
+		AF97204C855BD25661B2B448 /* StationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StationTests.swift; sourceTree = "<group>"; };
+		B719147181D9AF2B185A2614 /* ArtHouseCaptureTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ArtHouseCaptureTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C4422FFC6175BD5C5FD266D6 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C44E644F943F8F8D48864764 /* CameraCapture.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CameraCapture.swift; sourceTree = "<group>"; };
+		C5678745CD63CC7CCF8B5702 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		CD7390602E230FD0C8C97456 /* StationView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
+		E2C0CF89A6DCA3EF1B9B60E3 /* StationEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StationEngine.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		25057E0507561A40CB10D588 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				84EA83D307A89745C5C9DC14 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		999D4AF00CE146C79ACC9ADF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				435CEC3591A66AABE8F1D946 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2EC1FF682AF5F80C08F19BC9 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				91E4FE69FEDF83B5CFA7DEB8 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		80F7D2C0133708DBD0420CF7 /* ArtHouseCaptureTests */ = {
+			isa = PBXGroup;
+			children = (
+				AF97204C855BD25661B2B448 /* StationTests.swift */,
+			);
+			path = ArtHouseCaptureTests;
+			sourceTree = "<group>";
+		};
+		91E4FE69FEDF83B5CFA7DEB8 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				894C4AD072344274D26E9252 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		92AB109A78592C0842598693 = {
+			isa = PBXGroup;
+			children = (
+				CA6D2E34B47AD5AC561CD7F2 /* Products */,
+				2EC1FF682AF5F80C08F19BC9 /* Frameworks */,
+				E7C5F90B8A39EE2CBE6E7EDA /* ArtHouseCapture */,
+				80F7D2C0133708DBD0420CF7 /* ArtHouseCaptureTests */,
+			);
+			sourceTree = "<group>";
+		};
+		CA6D2E34B47AD5AC561CD7F2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6CDA2137CAA3E6114B4F3C2A /* ArtHouseCapture.app */,
+				B719147181D9AF2B185A2614 /* ArtHouseCaptureTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E7C5F90B8A39EE2CBE6E7EDA /* ArtHouseCapture */ = {
+			isa = PBXGroup;
+			children = (
+				934E4C8C0937D008378A2419 /* ArtHouseCaptureApp.swift */,
+				C44E644F943F8F8D48864764 /* CameraCapture.swift */,
+				C5678745CD63CC7CCF8B5702 /* ContentView.swift */,
+				50BC364C0AFED13D84914395 /* DualPhoneView.swift */,
+				617B270A56A188C744FDB094 /* PeerSession.swift */,
+				1A53CB1B2B78328507885220 /* Shutter.swift */,
+				952E38DE4F725C8E30CC514C /* StationAPI.swift */,
+				E2C0CF89A6DCA3EF1B9B60E3 /* StationEngine.swift */,
+				CD7390602E230FD0C8C97456 /* StationView.swift */,
+				8B84BEB7068F539733E6FB21 /* Uploader.swift */,
+				C4422FFC6175BD5C5FD266D6 /* Info.plist */,
+				17B955CB5BFD1899E7C3868F /* Signing.xcconfig */,
+				83B76EED121A8B4515CB7577 /* Assets.xcassets */,
+			);
+			path = ArtHouseCapture;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		46265BC053091956CD910A70 /* ArtHouseCaptureTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 13D5BAA65BFF21DEFFFD25CF /* Build configuration list for PBXNativeTarget "ArtHouseCaptureTests" */;
+			buildPhases = (
+				BEA982347C950D9CA1E9DEA3 /* Sources */,
+				999D4AF00CE146C79ACC9ADF /* Frameworks */,
+				F89313D0BBA14BCF0A912DF5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				9F7A972D1807CC018881C771 /* PBXTargetDependency */,
+			);
+			name = ArtHouseCaptureTests;
+			productName = ArtHouseCaptureTests;
+			productReference = B719147181D9AF2B185A2614 /* ArtHouseCaptureTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		49455752A04CFBA06C4031B1 /* ArtHouseCapture */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB437A3E28BA9A52A6BD21DE /* Build configuration list for PBXNativeTarget "ArtHouseCapture" */;
+			buildPhases = (
+				0B3B12BECA1C16F152A65D41 /* Sources */,
+				25057E0507561A40CB10D588 /* Frameworks */,
+				27D4B82B99D304781152AF95 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ArtHouseCapture;
+			productName = ArtHouseCapture;
+			productReference = 6CDA2137CAA3E6114B4F3C2A /* ArtHouseCapture.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6EB341491C9AD3AD7D0E72D1 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 2630;
+				TargetAttributes = {
+					46265BC053091956CD910A70 = {
+						ProvisioningStyle = Automatic;
+					};
+					49455752A04CFBA06C4031B1 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 20C4E648F39B952BCA450D51 /* Build configuration list for PBXProject "ArtHouseCapture" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 92AB109A78592C0842598693;
+			productRefGroup = CA6D2E34B47AD5AC561CD7F2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				49455752A04CFBA06C4031B1 /* ArtHouseCapture */,
+				46265BC053091956CD910A70 /* ArtHouseCaptureTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		27D4B82B99D304781152AF95 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FFD2772A494B78EAA6783FAA /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F89313D0BBA14BCF0A912DF5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0B3B12BECA1C16F152A65D41 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				376C6F58B0302AA49054C903 /* ArtHouseCaptureApp.swift in Sources */,
+				7358811EFAC68586FFB95F89 /* CameraCapture.swift in Sources */,
+				5245AD4CA401ACF79A1C7EF2 /* ContentView.swift in Sources */,
+				BA7DC15016633141C7F18FBD /* DualPhoneView.swift in Sources */,
+				FD69422BA7AF0A8B6C2A9590 /* PeerSession.swift in Sources */,
+				AF442D36A0B0E49D57CBAD5E /* Shutter.swift in Sources */,
+				2A9FDF01E7EC3373C5F362FA /* StationAPI.swift in Sources */,
+				7AE966807261E8350E5FB088 /* StationEngine.swift in Sources */,
+				AD72CBF93F1C9928286A49BD /* StationView.swift in Sources */,
+				12F279587EF99A1D8A451459 /* Uploader.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BEA982347C950D9CA1E9DEA3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1973E1C6BB96F43FA51B8D6 /* StationTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9F7A972D1807CC018881C771 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ArtHouseCapture;
+			target = 49455752A04CFBA06C4031B1 /* ArtHouseCapture */;
+			targetProxy = C0095099E444695AE9B6ABEB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1775AC728365AE12EE1D73C4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 17B955CB5BFD1899E7C3868F /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ArtHouseCapture/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		1E5233FE8540B9A4D0B56CEC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.ArtHouseCaptureTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ArtHouseCapture.app/ArtHouseCapture";
+			};
+			name = Debug;
+		};
+		2B756074957097A445848D6B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.ArtHouseCapture;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Owholemodule";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		44373B5444532115FADE31B6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 17B955CB5BFD1899E7C3868F /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ArtHouseCapture/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		8444195BAB4B823D9D4861AB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.2;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.ArtHouseCaptureTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ArtHouseCapture.app/ArtHouseCapture";
+			};
+			name = Release;
+		};
+		8BA13D80EF8ECF2E2E3019BF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.ArtHouseCapture;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		13D5BAA65BFF21DEFFFD25CF /* Build configuration list for PBXNativeTarget "ArtHouseCaptureTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8444195BAB4B823D9D4861AB /* Release */,
+				1E5233FE8540B9A4D0B56CEC /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		20C4E648F39B952BCA450D51 /* Build configuration list for PBXProject "ArtHouseCapture" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8BA13D80EF8ECF2E2E3019BF /* Debug */,
+				2B756074957097A445848D6B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB437A3E28BA9A52A6BD21DE /* Build configuration list for PBXNativeTarget "ArtHouseCapture" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1775AC728365AE12EE1D73C4 /* Release */,
+				44373B5444532115FADE31B6 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 6EB341491C9AD3AD7D0E72D1 /* Project object */;
+}
