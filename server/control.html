@@ -10,7 +10,7 @@
 body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
 [hidden]{display:none!important}
 h1,h2,p{margin:0}
-button,input,textarea{font:inherit;color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
 button,label:has(input[type=radio]){cursor:pointer}
 button{border:1px solid var(--line);border-radius:9px;background:#262a2e;min-height:44px;font-weight:600;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:9px}
 button:enabled:hover{filter:brightness(1.16);border-color:#62666a}
@@ -52,6 +52,9 @@ legend,.label{display:block;font-size:14px;font-weight:550;padding:0;margin-bott
 .types label:has(:checked):after{content:"";position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--orange)}
 input:not([type=radio]),textarea{border:1px solid #41454a;background:var(--field);border-radius:8px;width:100%;padding:12px}
 input::placeholder,textarea::placeholder{color:#909599}
+.tools{display:flex;flex-wrap:wrap;gap:10px}
+.tools select{background:var(--field);border:1px solid var(--line);border-radius:9px;padding:8px}
+#skuWarning{color:#ffab86;display:block}
 #sku{font-family:var(--mono);text-transform:uppercase}
 textarea{resize:vertical;display:block;min-height:84px}
 .primary:enabled{background:var(--orange);border-color:var(--orange);color:#1c110c}
@@ -153,7 +156,8 @@ dialog::backdrop{background:#0009}
             Memorabilia</label>
         </div>
       </fieldset>
-      <label><span class="label">SKU</span><input id="sku" required placeholder="AHA-0001" pattern="[Aa][Hh][Aa]-[0-9]{4,}" title="AHA- followed by at least four digits" maxlength="32"></label>
+      <label><span class="label">SKU</span><input id="sku" required placeholder="AHA-0001" maxlength="48" aria-describedby="skuInfo skuWarning">
+        <small id="skuInfo"></small><small id="skuWarning" role="alert"></small></label>
       <label><span class="label">Note <small>Optional</small></span><textarea id="note" rows="3" maxlength="2000" placeholder="Condition, edition, or details for Muse"></textarea></label>
       <button id="start" class="primary" disabled>Start session <svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
     </form>
@@ -198,6 +202,11 @@ dialog::backdrop{background:#0009}
       <p id="hint" role="status">Start a session to capture photos.</p>
     </div>
     <div class="slots" id="slots" aria-label="Photo slots"></div>
+    <div class="tools" id="tools" hidden>
+      <select id="extraLabel" aria-label="Extra photo label"><option value="detail">Detail</option><option value="page">Page</option></select>
+      <button id="add">Add Photo</button>
+      <button id="skip">Skip Optional</button>
+    </div>
     <div class="actions">
       <button id="capture" class="primary" disabled><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg><span id="captureLabel">Capture</span><kbd>Space</kbd></button>
       <button id="finish" disabled>Send to Muse <svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8-8-3Zm8 3L21 3"/></svg></button>
@@ -219,7 +228,7 @@ const $ = id => document.getElementById(id);
 const form = $("newItem");
 const names = {baseball_card:"Baseball card", memorabilia:"Memorabilia"};
 const examples = {baseball_card:["front","back","corners","serial"], memorabilia:["front","back","detail","damage"]};
-const title = value => value[0].toUpperCase() + value.slice(1);
+const title = value => value[0].toUpperCase() + value.slice(1).replace("_"," ");
 let state = null, busy = false, online = false, polling = false, revision = 0;
 let createKey = null;
 const thumbs = new Map();
@@ -242,6 +251,7 @@ async function request(path, data, photo=false) {
   }
   const response = await fetch(path, options);
   if (response.status === 401) throw new Error("Check the intake token and connect again.");
+  if (response.status === 404 && path === "/station/next-sku") return null;
   if (!response.ok) throw new Error((await response.json()).error || "Request failed.");
   return photo ? response.blob() : response.json();
 }
@@ -254,14 +264,14 @@ function connectivity(ok, camera=false) {
   $("camera").classList.toggle("on", camera);
 }
 
-const buttons = Array.from({length:4}, (_, i) => {
+function makeSlot(i) {
   const button = document.createElement("button");
   button.innerHTML = '<span class="num"></span><img hidden alt=""><span><span class="name"></span><small></small></span>';
-  button.querySelector(".num").textContent = "0" + (i+1);
+  button.querySelector(".num").textContent = String(i+1).padStart(2,"0");
   button.onclick = () => act("select-slot", {slot:button.dataset.slot});
   $("slots").append(button);
   return button;
-});
+}
 
 function releasePhotos() {
   for (const item of thumbs.values()) if (item.url) URL.revokeObjectURL(item.url);
@@ -287,10 +297,46 @@ async function thumbnail(id, slot, version) {
   }
 }
 
+let skuReady = false, skuTicket = 0, skuTimer;
+function checkSku(delay=0) {
+  const ticket = ++skuTicket;
+  clearTimeout(skuTimer);
+  skuReady = false;
+  $("skuWarning").textContent = "";
+  $("start").disabled = true;
+  skuTimer = setTimeout(async () => {
+    const input = $("sku"), sku = input.value.trim().toUpperCase();
+    try {
+      const info = await request("/station/next-sku", {sku});
+      if (ticket !== skuTicket || state?.id) return;
+      if (!info) {
+        // An already-running pre-upgrade server also serves this file from disk.
+        $("skuInfo").textContent = "Four-slot server · Enter SKU manually. Restart for autofill.";
+        skuReady = /^AHA-[0-9]{4,}$/.test(sku);
+        render();
+        return;
+      }
+      $("skuInfo").textContent = "Last used " + (info.last_used || "—") + " · Next " + info.next_sku;
+      if (!sku) input.value = info.next_sku;
+      skuReady = !sku || (info.valid && !info.duplicate);
+      $("skuWarning").textContent = info.duplicate ? "SKU already used. Choose another." :
+        skuReady ? "" : "Use " + info.prefix + " followed by at least four digits.";
+    } catch (error) {
+      if (ticket !== skuTicket || state?.id) return;
+      $("skuWarning").textContent = "SKU check failed. " + error.message;
+    }
+    render();
+  }, delay);
+}
+
 function render() {
   const live = Boolean(state?.id);
   const kind = live ? state.item_type : form.elements.kind.value;
   const slots = live ? state.slots : examples[kind];
+  const info = state?.slot_info || slots.map((name,i) => ({
+    name, label:title(name), required:live || kind === "memorabilia" || i < 2
+  }));
+  const skipped = state?.skipped_slots || [];
   const saved = live ? state.uploaded_slots : [];
   const slot = live ? state.current_slot : slots[0];
   const pending = state?.pending_capture;
@@ -302,7 +348,7 @@ function render() {
   $("heading").textContent = live ? "Session details" : "New session";
   $("tag").textContent = live ? "Active" : "Idle";
   $("tag").classList.toggle("active",live);
-  $("start").disabled = !online || busy;
+  $("start").disabled = !online || busy || !skuReady;
   $("key").disabled = busy;
   $("abandon").disabled = busy || !online;
   if (live) {
@@ -316,7 +362,7 @@ function render() {
     ? "Select a saved photo to retake it. Sending queues this item for Muse. Nothing is listed on eBay."
     : "Use the SKU on the item’s physical label. Keep one session per item.";
   $("count").textContent = saved.length + " / " + slots.length + " saved";
-  $("current").textContent = slot ? title(slot) : "All slots saved";
+  $("current").textContent = slot ? title(slot) : "Required photos saved";
   $("stageLabel").textContent = !live ? "First slot" : !slot ? "Ready to send" :
     saved.includes(slot) && !state.unconfirmed ? "Retake" : "Current slot";
   const url = thumbs.get(slot)?.url;
@@ -331,34 +377,50 @@ function render() {
   const hint = !live ? "Start a session to capture photos." :
     state.unconfirmed ? "Photo uploaded. Waiting for camera confirmation." :
     pending ? "Capture queued. Waiting for the camera phone." :
+    !slot && skipped.length ? "Four-slot phone paused. Select a slot to resume or send to Muse." :
     !slot ? "Review the photos below or send to Muse." :
     saved.includes(slot) ? "Saved photo · Capture again to replace it." :
     state.camera_connected ? "Press the shutter or use Capture." : "Camera offline · Capture will queue a request.";
   if ($("hint").textContent !== hint) $("hint").textContent = hint;
-  buttons.forEach((button, i) => {
-    const s = slots[i], current = s === slot, uploaded = saved.includes(s);
+  const grid = $("slots");
+  while (grid.children.length > slots.length) grid.lastElementChild.remove();
+  slots.forEach((s, i) => {
+    const button = grid.children[i] || makeSlot(i);
+    const current = s === slot, uploaded = saved.includes(s);
     const img = button.querySelector("img"), src = thumbs.get(s)?.url;
     button.disabled = locked;
     button.dataset.slot = s;
     button.setAttribute("aria-pressed", String(current));
-    button.querySelector(".name").textContent = title(s);
+    button.querySelector(".name").textContent = info[i].label;
     button.querySelector(".num").hidden = Boolean(src);
     img.hidden = !src;
     if (src && img.src !== src) img.src = src;
     if (!src) img.removeAttribute("src");
     const status = button.querySelector("small");
-    status.textContent = uploaded ? "Saved" : current && live ? "Current" : "Missing";
+    status.textContent = uploaded ? "Saved" : skipped.includes(s) ? "Skipped" :
+      info[i].required ? "Required" : info[i].extra ? "Extra" : "Optional";
     status.classList.toggle("saved",uploaded);
   });
   $("captureLabel").textContent = waiting ? "Waiting" : saved.includes(slot) ? "Retake" : "Capture";
   $("capture").disabled = locked || !slot;
-  $("finish").disabled = locked || !saved.length;
+  $("tools").hidden = !live || !state.slot_info;
+  $("add").disabled = locked;
+  $("extraLabel").disabled = locked;
+  $("skip").disabled = locked || !slot || saved.includes(slot) || info.find(x => x.name === slot)?.required;
+  $("finish").disabled = locked || !saved.length ||
+    (state.slot_info && info.some(x => x.required && !saved.includes(x.name)));
   $("cancel").hidden = !pending || Boolean(state.unconfirmed);
   $("cancel").disabled = busy || !online;
 }
 
 function apply(next) {
   if (next.id !== state?.id) releasePhotos();
+  if (!next.id && (!state || state.id || !online)) checkSku();
+  if (next.id) {
+    clearTimeout(skuTimer);
+    skuTicket++;
+    skuReady = false;
+  }
   state = next;
   connectivity(true, next.camera_connected);
   render();
@@ -401,6 +463,7 @@ async function act(action, data) {
     }
   } catch (error) {
     message(error.message, true);
+    if (!action) checkSku();
   } finally {
     busy = false;
     render();
@@ -408,12 +471,13 @@ async function act(action, data) {
   }
 }
 
-form.oninput = () => { createKey = null; };
+form.oninput = event => { createKey = null; if (event.target === $("sku")) checkSku(300); };
 form.onchange = render;
 form.onsubmit = event => {
   event.preventDefault();
+  if ($("start").disabled) return;
   createKey ||= Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-  act("", {item_type:form.elements.kind.value, sku:$("sku").value.toUpperCase(),
+  act("", {item_type:form.elements.kind.value, sku:$("sku").value.trim().toUpperCase(),
            note:$("note").value, client_request_id:createKey});
 };
 $("capture").onclick = () => act("capture", {slot:state.current_slot});
@@ -421,10 +485,18 @@ $("cancel").onclick = () => act("cancel-capture", {capture_seq:state.pending_cap
 $("abandon").onclick = () => {
   if (confirm("Abandon " + state.sku + "? Files will be kept and nothing sent to Muse.")) act("abandon", {confirm:true});
 };
+$("add").onclick = () => {
+  if (state.slots.length === 4 && !confirm("Extra photos require the updated camera app. The four-slot app cannot capture again in this session after you add a photo. Continue?")) return;
+  act("add-slot", {label:$("extraLabel").value, expected_count:state.slots.length});
+};
+$("skip").onclick = () => act("skip-slot", {slot:state.current_slot});
 $("finish").onclick = () => {
-  const missing = state.slots.filter(s => !state.uploaded_slots.includes(s));
-  if (missing.length && !confirm("Send " + state.sku + " without " + missing.join(", ") + "? You cannot retake photos after sending.")) return;
-  act("finish", {allow_missing:missing.length > 0});
+  if (!state.slot_info) {
+    const missing = state.slots.filter(s => !state.uploaded_slots.includes(s));
+    if (missing.length && !confirm("Send without " + missing.join(", ") + "? You cannot retake after sending.")) return;
+    return act("finish", {allow_missing:missing.length > 0});
+  }
+  act("finish", {});
 };
 document.addEventListener("keydown", event => {
   if (event.code !== "Space" || event.target.closest("input, textarea, select, [contenteditable], dialog") ||

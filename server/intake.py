@@ -13,6 +13,8 @@ import sys
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree as ET
+import zipfile
 from contextlib import suppress
 from datetime import datetime, timezone
 from functools import wraps
@@ -21,6 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INTAKE = ROOT / "intake"
+TRACKER = ROOT / "tracker" / "art-house-tracker.xlsx"
+SKU_PREFIX = os.environ.get("SKU_PREFIX", "AHA-").upper()
 TOKEN = os.environ.get("INTAKE_TOKEN", "")
 SLOT_RE = re.compile(r"[a-z0-9_-]{1,32}")
 ID_RE = re.compile(r"[a-z0-9-]{8,64}")
@@ -84,16 +88,50 @@ def read_manifest(d):
     return m
 
 
+def slot_info(kind, slots):
+    return [{"name": name, "label": name.replace("_", " ").capitalize(), "order": i,
+             "required": i < (2 if kind == "baseball_card" else 4),
+             "extra": i >= 4} for i, name in enumerate(slots)]
+
+
+def next_extra(slots, label):
+    if label not in ("detail", "page"):
+        raise IntakeError(400, "choose detail or page")
+    if label == "detail" and label not in slots:
+        return label
+    number = 2 + sum(name.startswith(label + "_") for name in slots)
+    return f"{label}_{number}"
+
+
+def next_slot(m):
+    s = m["station"]
+    return next((k for k in s["slots"] if k not in m["photos"]
+                 and k not in s.get("skipped_slots", [])), None)
+
+
 def validate_station(m):
     """Fail closed on incomplete station state instead of starting another item."""
     s = m.get("station")
     if (not isinstance(s, dict) or not isinstance(m.get("item_type"), str)
-            or m["item_type"] not in SLOTS or s.get("slots") != SLOTS[m["item_type"]]
+            or m["item_type"] not in SLOTS or not isinstance(s.get("slots"), list)
             or not isinstance(m.get("sku"), str) or not isinstance(m.get("note"), str)
             or not isinstance(s.get("client_request_id"), str)
             or not {"current_slot", "pending_capture", "unconfirmed"} <= s.keys()
             or any(type(s.get(k)) is not int for k in ("capture_seq", "upload_seq"))):
         raise IntakeError(500, "invalid station manifest")
+    kind, slots = m["item_type"], s["slots"]
+    if slots[:4] != SLOTS[kind]:
+        raise IntakeError(500, "invalid station layout")
+    for i, name in enumerate(slots[4:], 4):
+        if name not in (next_extra(slots[:i], "detail"), next_extra(slots[:i], "page")):
+            raise IntakeError(500, "invalid extra slot")
+    info = slot_info(kind, slots)
+    skipped = s.get("skipped_slots", [])
+    optional = [x["name"] for x in info if not x["required"]]
+    if (s.setdefault("slot_info", info) != info or not isinstance(skipped, list)
+            or any(k not in optional or k in m["photos"] for k in skipped)
+            or s["current_slot"] in skipped):
+        raise IntakeError(500, "invalid station slot metadata")
     slot = s["current_slot"]
     if (slot is not None and slot not in s["slots"]
             or s["pending_capture"] not in (None, {"seq": s["capture_seq"], "slot": slot})
@@ -217,14 +255,91 @@ def complete_session(d, m, allow_missing=False):
         station = m["station"]
         if station["pending_capture"] or station["unconfirmed"]:
             raise IntakeError(409, "wait for the camera to confirm the photo")
-        missing = [s for s in station["slots"] if s not in m["photos"]]
+        missing = [x["name"] for x in station["slot_info"]
+                   if x["required"] and x["name"] not in m["photos"]]
         if missing and allow_missing is not True:
             raise IntakeError(409, "missing photos: " + ", ".join(missing))
+        m["photos"] = {k: m["photos"][k] for k in station["slots"] if k in m["photos"]}
     for slot in m["photos"]:
         photo_path(d, m, slot)
     m["status"] = "awaiting_muse"
     m["completed_at"] = now()
     write_manifest(d, m)
+
+
+def tracker_skus():
+    """Read only Inventory.sku from the local workbook, including Excel shared strings."""
+    if not TRACKER.exists():
+        return set()
+    try:
+        with zipfile.ZipFile(TRACKER) as book:
+            def xml(path):
+                if book.getinfo(path).file_size > 32 * 1024 * 1024:
+                    raise ValueError
+                return ET.fromstring(book.read(path))
+
+            sheet = next(x for x in xml("xl/workbook.xml").iterfind(".//{*}sheet")
+                         if x.get("name") == "Inventory")
+            rid = next(v for k, v in sheet.items() if k.endswith("}id"))
+            target = next(x.attrib["Target"] for x in xml("xl/_rels/workbook.xml.rels")
+                          if x.get("Id") == rid)
+            path = target.lstrip("/") if target.startswith("/") else "xl/" + target
+            strings = []
+            if "xl/sharedStrings.xml" in book.namelist():
+                strings = ["".join(x.itertext()) for x in xml("xl/sharedStrings.xml")]
+
+            def value(cell):
+                if cell.get("t") == "inlineStr":
+                    return "".join(cell.find("{*}is").itertext())
+                raw = cell.findtext("{*}v", "")
+                return strings[int(raw)] if cell.get("t") == "s" else raw
+
+            rows = xml(path).iterfind(".//{*}row")
+            header = next(c for c in next(rows).findall("{*}c") if value(c).strip().lower() == "sku")
+            column = header.attrib["r"].rstrip("0123456789")
+            skus = set()
+            for row in rows:
+                for cell in row.findall("{*}c"):
+                    if cell.attrib["r"].rstrip("0123456789") == column:
+                        if cell.find("{*}f") is not None:
+                            raise ValueError  # cached formula values may be stale
+                        skus.add(value(cell).strip().upper())
+            return skus
+    except (OSError, zipfile.BadZipFile, ET.ParseError, KeyError, StopIteration,
+            AttributeError, IndexError, ValueError, RuntimeError) as exc:
+        raise IntakeError(503, "cannot verify Inventory SKUs, check the tracker") from exc
+
+
+def sku_number(sku):
+    if not isinstance(sku, str) or not sku.startswith(SKU_PREFIX):
+        return None
+    suffix = sku[len(SKU_PREFIX):]
+    if re.fullmatch(r"[0-9]{4,32}", suffix):
+        return int(suffix)
+    return None
+
+
+def sku_info(candidate=None):
+    if not re.fullmatch(r"[A-Z][A-Z0-9_-]{0,14}-", SKU_PREFIX):
+        raise IntakeError(503, "configure SKU_PREFIX like AHA-")
+    used = tracker_skus()
+    for path in INTAKE.glob("*/manifest.json"):
+        if path.parent.is_symlink() or path.is_symlink():
+            raise IntakeError(503, "cannot verify linked intake manifest")
+        try:
+            record = json.loads(path.read_bytes())
+            if not isinstance(record, dict):
+                raise ValueError
+            if record.get("status") != "abandoned" and isinstance(record.get("sku"), str):
+                used.add(record["sku"].strip().upper())
+        except (ValueError, RecursionError, OSError) as exc:
+            raise IntakeError(503, "cannot verify intake SKUs") from exc
+    numbers = {sku_number(k) for k in used} - {None}
+    last = max(numbers, default=0)
+    number = sku_number(candidate)
+    return {"prefix": SKU_PREFIX, "last_used": f"{SKU_PREFIX}{last:04d}" if numbers else None,
+            "next_sku": f"{SKU_PREFIX}{last + 1:04d}", "duplicate": number in numbers,
+            "valid": number is not None}
 
 
 class Station:
@@ -237,7 +352,6 @@ class Station:
     def __init__(self):
         self.active = None
         self.requests = {}
-        self.skus = set()
         self.heartbeat = None
         for d in INTAKE.glob("station-*"):
             if not d.is_dir() or d.is_symlink() or not ID_RE.fullmatch(d.name):
@@ -249,8 +363,6 @@ class Station:
         if key in self.requests:
             raise IntakeError(409, "duplicate station request IDs need review")
         self.requests[key] = m["id"]
-        if m["status"] != "abandoned":
-            self.skus.add(m["sku"])
         if m["status"] == "capturing":
             if self.active:
                 raise IntakeError(409, "multiple active station sessions need review")
@@ -278,7 +390,7 @@ class Station:
         note, key = data.get("note", ""), data.get("client_request_id")
         if not isinstance(kind, str) or kind not in SLOTS:
             raise IntakeError(400, "choose baseball_card or memorabilia")
-        if not isinstance(sku, str) or not re.fullmatch(r"AHA-[0-9]{4,}", sku):
+        if not isinstance(sku, str):
             raise IntakeError(400, "enter a SKU such as AHA-0001")
         if not isinstance(note, str) or not isinstance(key, str) or not key.strip():
             raise IntakeError(400, "provide a client_request_id and a text note")
@@ -291,9 +403,13 @@ class Station:
                 return 200, self.state(m)
         if self.active:
             raise IntakeError(409, "finish or abandon the current session first")
-        if sku in self.skus:
-            raise IntakeError(409, "this SKU already has a station session")
-        station = {"client_request_id": key, "slots": SLOTS[kind], "current_slot": "front",
+        info = sku_info(sku)
+        if not info["valid"]:
+            raise IntakeError(400, f"enter a SKU such as {info['next_sku']}")
+        if info["duplicate"]:
+            raise IntakeError(409, "this SKU is already in intake or Inventory")
+        station = {"client_request_id": key, "slots": SLOTS[kind].copy(), "current_slot": "front",
+                   "slot_info": slot_info(kind, SLOTS[kind]), "skipped_slots": [],
                    "capture_seq": 0, "pending_capture": None, "upload_seq": 0,
                    "unconfirmed": None}
         m = create_session("desktop", kind, note, sku=sku, station=station)
@@ -334,7 +450,7 @@ class Station:
                     raise IntakeError(409, "stale upload")
                 photo_path(d, m, slot)
                 s["unconfirmed"] = s["pending_capture"] = None
-                s["current_slot"] = next((k for k in s["slots"] if k not in m["photos"]), None)
+                s["current_slot"] = next_slot(m)
             elif s["unconfirmed"]:
                 raise IntakeError(409, "wait for photo confirmation")
             elif action == "cancel-capture":
@@ -348,18 +464,35 @@ class Station:
                     return self.state(m)
                 s["capture_seq"] += 1
                 s["pending_capture"] = {"seq": s["capture_seq"], "slot": s["current_slot"]}
-            elif action == "select-slot":
+            elif action in ("select-slot", "add-slot", "skip-slot"):
                 if pending:
                     raise IntakeError(409, "a capture is pending")
-                if slot not in s["slots"]:
+                skipped = s.setdefault("skipped_slots", [])
+                if action == "add-slot":
+                    if data.get("expected_count", len(s["slots"])) != len(s["slots"]):
+                        raise IntakeError(409, "slot list changed, refresh before adding")
+                    slot = next_extra(s["slots"], data.get("label", "detail"))
+                    s["slots"].append(slot)
+                    s["slot_info"] = slot_info(m["item_type"], s["slots"])
+                    s["current_slot"] = slot
+                elif slot not in s["slots"]:
                     raise IntakeError(400, "invalid slot")
-                s["current_slot"] = slot
+                elif action == "skip-slot":
+                    if slot in m["photos"] or s["slot_info"][s["slots"].index(slot)]["required"]:
+                        raise IntakeError(409, "only empty optional slots can be skipped")
+                    if slot not in skipped:
+                        skipped.append(slot)
+                    if slot == s["current_slot"]:
+                        s["current_slot"] = next_slot(m)
+                else:
+                    if slot in skipped:
+                        skipped.remove(slot)
+                    s["current_slot"] = slot
             else:
                 raise IntakeError(404, "unknown station action")
             write_manifest(d, m)
             if action == "abandon":
                 self.active = None
-                self.skus.discard(m["sku"])
             return self.state(m)
 
 
@@ -432,6 +565,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/control":
             return 200, Path(__file__).with_name("control.html").read_bytes()
+        if self.path == "/station/next-sku":
+            with STATION_LOCK:
+                return 200, sku_info()
         if self.path == "/station":
             with STATION_LOCK:
                 return 200, self.station().current()
@@ -477,6 +613,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/station/camera/heartbeat":
                     station.heartbeat = time.monotonic()
                     return 200, {"ok": True}
+                if self.path == "/station/next-sku":
+                    return 200, sku_info(payload.get("sku"))
                 if self.path == "/station/sessions":
                     return station.create(payload)
                 match = re.fullmatch(r"/station/sessions/([^/]+)/([^/]+)", self.path)

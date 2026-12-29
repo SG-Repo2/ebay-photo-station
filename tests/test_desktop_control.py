@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from server import intake
@@ -18,7 +19,8 @@ class DesktopTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.store = Path(tmp.name)
-        settings = patch.multiple(intake, INTAKE=self.store, TOKEN="")
+        settings = patch.multiple(intake, INTAKE=self.store, TOKEN="",
+                                  TRACKER=self.store / "fixture.xlsx", SKU_PREFIX="AHA-")
         settings.start()
         self.addCleanup(settings.stop)
         self.start_server()
@@ -77,6 +79,128 @@ class DesktopTests(unittest.TestCase):
         result = self.call("PUT", self.photos + slot, image)
         return self.action("photo-complete", slot=slot, upload_seq=result["upload_seq"])
 
+    def test_two_photo_card_and_watcher_contract(self):
+        state = self.create()
+        self.assertEqual([x["name"] for x in state["slot_info"] if x["required"]],
+                         ["front", "back"])
+        self.action("select-slot", slot="back")
+        self.shoot("back")
+        self.action("finish", 409)
+        self.shoot("front")
+        self.assertEqual(self.action("finish")["uploaded_slots"], ["front", "back"])
+        m = json.loads((self.folder / "manifest.json").read_text())
+        self.assertEqual((m["id"], m["sku"], m["item_type"], m["status"]),
+                         (self.sid, "AHA-0001", "baseball_card", "awaiting_muse"))
+        self.assertEqual(list(m["photos"]), ["front", "back"])
+        for k, photo in m["photos"].items():
+            self.assertEqual(photo["file"], f"photos/{k}.jpg")
+            self.assertEqual((self.folder / photo["file"]).read_bytes(), FRONT)
+
+    def test_skip_resume_and_card_detail(self):
+        self.create()
+        self.action("skip-slot", 409, slot="front")
+        self.shoot("front")
+        self.shoot("back")
+        self.action("capture")
+        self.action("skip-slot", 409, slot="corners")
+        self.action("add-slot", 409)
+        self.action("cancel-capture", capture_seq=1)
+        self.assertEqual(self.action("skip-slot", slot="corners")["current_slot"], "serial")
+        self.assertIsNone(self.action("skip-slot", slot="serial")["current_slot"])
+        self.assertEqual(self.action("add-slot")["current_slot"], "detail")
+        self.stop_server()
+        self.start_server()
+        self.assertIsNone(self.shoot("detail")["current_slot"])
+        self.action("skip-slot", 409, slot="detail")
+        self.action("select-slot", slot="serial")
+        self.shoot("serial")
+        self.assertEqual(self.action("finish")["uploaded_slots"], ["front", "back", "serial", "detail"])
+
+    def test_six_memorabilia_photos_and_extra_retake(self):
+        slots = self.create(item_type="memorabilia")["slots"]
+        for slot in slots:
+            self.shoot(slot)
+        self.action("add-slot", 400, label="../bad")
+        for n in (2, 3):
+            result = self.action("add-slot", label="detail", expected_count=len(slots))
+            self.action("add-slot", 409, expected_count=len(slots))
+            slots.append(f"detail_{n}")
+            self.assertEqual(result["current_slot"], slots[-1])
+            self.shoot(slots[-1])
+        self.action("select-slot", slot="detail_2")
+        self.shoot("detail_2", BACK)
+        self.assertEqual(self.call("GET", self.photos + "detail_2"), BACK)
+        self.assertEqual(self.action("add-slot", label="page")["current_slot"], "page_2")
+        self.assertEqual(self.action("finish")["uploaded_slots"], slots)
+        m = json.loads((self.folder / "manifest.json").read_text())
+        self.assertEqual(list(m["photos"]), slots)
+        self.assertEqual(m["photos"]["detail_2"]["version"], 7)
+
+    def test_legacy_four_slot_manifest(self):
+        self.create()
+        path = self.folder / "manifest.json"
+        m = json.loads(path.read_text())
+        m["station"].pop("slot_info")
+        m["station"].pop("skipped_slots")
+        path.write_text(json.dumps(m))
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.state()["slots"], m["station"]["slots"])
+        self.shoot("front")
+        self.shoot("back")
+        self.action("finish")
+
+    def test_sku_suggestion_restart_override_and_release(self):
+        route = "/station/next-sku"
+        self.assertEqual(self.call("GET", route)["next_sku"], "AHA-0001")
+        self.create(sku="AHA-0099")
+        self.action("abandon", confirm=True)
+        self.assertEqual(self.call("GET", route)["next_sku"], "AHA-0001")
+        self.create(sku="AHA-0099", client_request_id="retry")
+        self.shoot("front")
+        self.shoot("back")
+        self.action("finish")
+        self.stop_server()
+        self.start_server()
+        info = self.call("POST", route, {"sku": "AHA-0099"})
+        self.assertEqual((info["last_used"], info["next_sku"], info["duplicate"]),
+                         ("AHA-0099", "AHA-0100", True))
+        self.create(409, sku="AHA-0099", client_request_id="duplicate")
+        intake.SKU_PREFIX = "ART-"
+        self.assertEqual(self.call("GET", route)["next_sku"], "ART-0001")
+        self.create(sku="ART-0001", client_request_id="custom")
+
+    def test_read_only_tracker_and_nonstation_skus(self):
+        route = "/station/next-sku"
+        with zipfile.ZipFile(intake.TRACKER, "w") as book:
+            book.writestr("xl/workbook.xml",
+                          '<workbook xmlns:r="urn:rel"><sheets><sheet name="Inventory" '
+                          'r:id="rId2"/></sheets></workbook>')
+            book.writestr("xl/_rels/workbook.xml.rels",
+                          '<Relationships><Relationship Id="rId2" '
+                          'Target="/xl/worksheets/sheet2.xml"/></Relationships>')
+            book.writestr("xl/sharedStrings.xml", "<sst><si><t>AHA-0048</t></si></sst>")
+            book.writestr("xl/worksheets/sheet2.xml", """
+                <worksheet xmlns="urn:test"><sheetData>
+                <row><c r="B1" t="inlineStr"><is><t>sku</t></is></c></row>
+                <row><c r="B2" t="s"><v>0</v></c></row>
+                <row><c r="B3" t="inlineStr"><is><t>aha-0050</t></is></c></row>
+                </sheetData></worksheet>""")
+        before = intake.TRACKER.read_bytes()
+        self.assertEqual(self.call("GET", route)["next_sku"], "AHA-0051")
+        self.create(409, sku="AHA-0048")
+        self.create(409, sku="AHA-0050")
+        old = intake.create_session("mock", "memorabilia", "", sku="AHA-0100")
+        self.assertEqual(self.call("GET", route)["next_sku"], "AHA-0101")
+        self.create(409, sku=old["sku"])
+        self.assertEqual(intake.TRACKER.read_bytes(), before)
+
+    def test_unreadable_tracker_blocks_start(self):
+        intake.TRACKER.write_bytes(b"invalid workbook")
+        self.call("GET", "/station/next-sku", status=503)
+        self.create(503)
+        self.assertIsNone(self.state()["id"])
+
     def test_shell_and_token(self):
         self.create()
         self.shoot("front")
@@ -86,7 +210,8 @@ class DesktopTests(unittest.TestCase):
             self.assertNotIn(value, page)
         for value in ("sessionStorage", "X-Intake-Token", "/station", "Art House Capture"):
             self.assertIn(value, page)
-        for method, path in [("GET", "/station"), ("GET", self.photos + "front"),
+        for method, path in [("GET", "/station/next-sku"), ("POST", "/station/next-sku"),
+                             ("GET", "/station"), ("GET", self.photos + "front"),
                              ("POST", "/station/sessions"), ("POST", self.base + "/capture"),
                              ("POST", "/station/camera/heartbeat")]:
             self.call(method, path, status=401)
