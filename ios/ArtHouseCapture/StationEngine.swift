@@ -4,7 +4,11 @@ import Combine
 @MainActor
 protocol StationCamera: AnyObject {
     var ready: Bool { get }
-    func jpeg() async throws -> Data
+    var adjusting: Bool { get }
+    func prepare(_ state: StationState)
+    func framing(for state: StationState) -> Framing?
+    var angle: CGFloat { get }
+    func jpeg(angle: CGFloat) async throws -> Data
 }
 
 // One journal per server-issued session. The JPEG name is reserved before firing
@@ -15,6 +19,16 @@ struct Shot: Codable, Equatable {
     let previousUpload: Int
     var command: Int?
     var file = UUID()
+    // Missing for pre-upgrade journals. Preserve their original upload contract.
+    var framing: Framing?
+    var angle: CGFloat?
+
+    var review: String? {
+        guard let framing else { return nil }
+        if framing.overlap { return "retake" }
+        if framing.calibratedAngle == nil || framing.calibratedAngle != angle { return "uncalibrated" }
+        return "check"
+    }
 }
 
 struct Journal: Codable, Equatable {
@@ -75,6 +89,18 @@ actor Originals {
         } catch { throw StationError.storage }
     }
 
+    func listing(_ original: Data, for shot: Shot) throws -> Data {
+        guard let framing = shot.framing else { return original }
+        let url = try folder(shot.id).appending(component: "\(shot.slot)-\(shot.file.uuidString)-listing.jpg")
+        do {
+            if FileManager.default.fileExists(atPath: url.path) { return try Data(contentsOf: url) }
+            let bytes = try framing.listing(original)
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            return bytes
+        } catch let error as FramingError { throw error }
+        catch { throw StationError.storage }
+    }
+
     func bytes(_ shot: Shot) throws -> Data? {
         do {
             let url = try jpegURL(shot)
@@ -104,7 +130,9 @@ final class StationEngine: ObservableObject {
 
     private let originals: Originals
     private let camera: StationCamera
+    var calibrating = false
     private var requested: StationState?
+    private var slotEdit: (StationState, StationAPI.SlotAction)?
     private var wake: AsyncStream<Void>.Continuation?
     private var lastPress = -Double.infinity
     private var processing = false
@@ -117,7 +145,7 @@ final class StationEngine: ObservableObject {
     }
 
     var canPress: Bool {
-        connected && camera.ready && state?.currentSlot != nil && state?.unconfirmed == nil
+        !calibrating && connected && camera.ready && !camera.adjusting && state?.currentSlot != nil && state?.unconfirmed == nil
             && phase == .ready && !pendingWork
     }
 
@@ -128,6 +156,16 @@ final class StationEngine: ObservableObject {
         lastPress = now
         requested = state
         phase = .queued
+        wake?.yield()
+    }
+
+    // Slot taps share the capture loop so a tap during polling is neither lost
+    // nor applied to a different session or a newly advanced slot.
+    func change(_ action: StationAPI.SlotAction) {
+        guard let state, state.id != nil, connected, phase == .ready, !pendingWork,
+              !calibrating, state.pendingCapture == nil, state.unconfirmed == nil else { return }
+        slotEdit = (state, action)
+        phase = .checking
         wake?.yield()
     }
 
@@ -148,6 +186,7 @@ final class StationEngine: ObservableObject {
             wake = nil
             connected = false
             requested = nil
+            slotEdit = nil
             phase = .ready
         }
         async let heartbeats: Void = beat(api)
@@ -198,11 +237,22 @@ final class StationEngine: ObservableObject {
         processing = true
         defer {
             processing = false
-            if requested == nil { phase = .ready }
+            if requested == nil && slotEdit == nil { phase = .ready }
         }
         do {
             try await originals.flush()
             let latest = try await refresh(api)
+            if let (before, action) = slotEdit {
+                slotEdit = nil
+                guard let id = latest.id, id == before.id, latest.currentSlot == before.currentSlot,
+                      latest.uploadSeq == before.uploadSeq, latest.pendingCapture == nil,
+                      latest.unconfirmed == nil else { throw StationError.conflict }
+                let changed = try await api.change(action, id: id)
+                guard changed.id == id else { throw StationError.invalid }
+                state = changed
+                issue = nil
+                return
+            }
             let intent = requested
             requested = nil
             if intent != nil { phase = .queued }
@@ -210,6 +260,7 @@ final class StationEngine: ObservableObject {
             issue = nil
         } catch {
             requested = nil
+            slotEdit = nil
             if Task.isCancelled { return }
             issue = error.localizedDescription
             if let e = error as? StationError, [.offline, .token, .denied, .invalid].contains(e) {
@@ -220,6 +271,7 @@ final class StationEngine: ObservableObject {
 
     private func reconcile(_ latest: StationState, intent: StationState?, api: StationService) async throws {
         pendingWork = false
+        if !calibrating { camera.prepare(latest) }
         guard let id = latest.id, let version = latest.uploadSeq else { return }
         var journal = try await originals.read(id)
         try Task.checkCancellation()
@@ -260,15 +312,18 @@ final class StationEngine: ObservableObject {
             pendingWork = true
             throw StationError.interrupted
         }
-        guard camera.ready else { return }
+        guard !calibrating, camera.ready, !camera.adjusting else { return }
         pendingWork = true
         var shot = Shot(id: id, slot: slot, previousUpload: version, command: command)
+        shot.framing = camera.framing(for: latest)
+        let angle = camera.angle
+        shot.angle = angle
         journal.pending = shot
         if let command { journal.lastCommand = command }
         try await originals.write(journal, id: id)
         try Task.checkCancellation()
         phase = .shooting
-        let jpeg = try await camera.jpeg()
+        let jpeg = try await camera.jpeg(angle: angle)
         // Even if the view disappeared during capture, finish the local write.
         phase = .saving
         try await originals.preserve(jpeg, for: shot)
@@ -292,10 +347,12 @@ final class StationEngine: ObservableObject {
             try await originals.write(journal, id: shot.id)
         }
         try Task.checkCancellation()
+        let listing = try await originals.listing(data, for: shot)
+        try Task.checkCancellation()
         phase = .uploading
         let version: Int
         do {
-            version = try await api.upload(data, id: shot.id, slot: shot.slot, command: shot.command)
+            version = try await api.upload(listing, id: shot.id, slot: shot.slot, command: shot.command, review: shot.review)
         } catch StationError.conflict {
             let current = try await refresh(api)
             if current.id != shot.id || current.currentSlot != shot.slot ||

@@ -207,6 +207,7 @@ dialog::backdrop{background:#0009}
       <button id="add">Add Photo</button>
       <button id="skip">Skip Optional</button>
     </div>
+    <p class="sub" id="review" role="status" hidden></p>
     <div class="actions">
       <button id="capture" class="primary" disabled><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg><span id="captureLabel">Capture</span><kbd>Space</kbd></button>
       <button id="finish" disabled>Send to Muse <svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8-8-3Zm8 3L21 3"/></svg></button>
@@ -337,6 +338,12 @@ function render() {
     name, label:title(name), required:live || kind === "memorabilia" || i < 2
   }));
   const skipped = state?.skipped_slots || [];
+  const reviews = state?.framing_review || {};
+  const flagged = Object.keys(reviews).filter(k => reviews[k] !== "check");
+  $("review").hidden = !Object.keys(reviews).length;
+  $("review").textContent = flagged.length
+    ? "Check calibration or rig overlap. Review and retake " + flagged.map(title).join(", ") + " before sending."
+    : "Check every crop for clipped edges, tripod and wall. Select a photo to retake it. Originals stay on the phone.";
   const saved = live ? state.uploaded_slots : [];
   const slot = live ? state.current_slot : slots[0];
   const pending = state?.pending_capture;
@@ -377,7 +384,7 @@ function render() {
   const hint = !live ? "Start a session to capture photos." :
     state.unconfirmed ? "Photo uploaded. Waiting for camera confirmation." :
     pending ? "Capture queued. Waiting for the camera phone." :
-    !slot && skipped.length ? "Four-slot phone paused. Select a slot to resume or send to Muse." :
+    !slot && skipped.length ? "Select a slot to resume or send to Muse." :
     !slot ? "Review the photos below or send to Muse." :
     saved.includes(slot) ? "Saved photo · Capture again to replace it." :
     state.camera_connected ? "Press the shutter or use Capture." : "Camera offline · Capture will queue a request.";
@@ -399,7 +406,8 @@ function render() {
     const status = button.querySelector("small");
     status.textContent = uploaded ? "Saved" : skipped.includes(s) ? "Skipped" :
       info[i].required ? "Required" : info[i].extra ? "Extra" : "Optional";
-    status.classList.toggle("saved",uploaded);
+    if (flagged.includes(s)) status.textContent = reviews[s] === "retake" ? "Retake" : "Check crop";
+    status.classList.toggle("saved",uploaded && !flagged.includes(s));
   });
   $("captureLabel").textContent = waiting ? "Waiting" : saved.includes(slot) ? "Retake" : "Capture";
   $("capture").disabled = locked || !slot;
@@ -486,7 +494,7 @@ $("abandon").onclick = () => {
   if (confirm("Abandon " + state.sku + "? Files will be kept and nothing sent to Muse.")) act("abandon", {confirm:true});
 };
 $("add").onclick = () => {
-  if (state.slots.length === 4 && !confirm("Extra photos require the updated camera app. The four-slot app cannot capture again in this session after you add a photo. Continue?")) return;
+  if (state.slots.length === 4 && !confirm("Extra photos need the flexible-slot phone update. Continue only with an updated phone.")) return;
   act("add-slot", {label:$("extraLabel").value, expected_count:state.slots.length});
 };
 $("skip").onclick = () => act("skip-slot", {slot:state.current_slot});

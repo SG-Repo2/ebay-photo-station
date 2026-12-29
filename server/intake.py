@@ -172,7 +172,7 @@ def photo_path(d, m, slot):
     return path
 
 
-def save_photo(d, slot, data, capture_seq=None):
+def save_photo(d, slot, data, capture_seq=None, review=None):
     m = read_manifest(d)
     if m["status"] != "capturing":
         raise IntakeError(409, "session is closed")
@@ -208,6 +208,8 @@ def save_photo(d, slot, data, capture_seq=None):
                          "uploaded_at": now()}
     if station:
         m["photos"][slot]["version"] = station["upload_seq"]
+        if review in ("retake", "uncalibrated", "check"):
+            m["photos"][slot]["framing_review"] = review
     try:
         write_manifest(d, m)
     except OSError:
@@ -375,6 +377,8 @@ class Station:
         return {**m["station"], "id": m["id"], "status": m["status"],
                 "item_type": m["item_type"], "sku": m["sku"], "note": m["note"],
                 "uploaded_slots": [s for s in m["station"]["slots"] if s in m["photos"]],
+                "framing_review": {k: v["framing_review"] for k, v in m["photos"].items()
+                                   if "framing_review" in v},
                 "versions": {k: v["version"] for k, v in m["photos"].items()},
                 "camera_connected": connected}
 
@@ -655,7 +659,8 @@ class Handler(BaseHTTPRequestHandler):
                 and data.endswith(b"\xff\xd9")):
             raise IntakeError(400, "expected a complete JPEG")
         with session_lock(d):
-            version = save_photo(d, slot, data, self.headers.get("X-Capture-Seq"))
+            version = save_photo(d, slot, data, self.headers.get("X-Capture-Seq"),
+                                 self.headers.get("X-Framing-Review"))
         result = {"slot": slot, "bytes": len(data)}
         if version is not None:
             result["upload_seq"] = version

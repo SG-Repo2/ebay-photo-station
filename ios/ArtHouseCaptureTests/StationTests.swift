@@ -1,15 +1,21 @@
+import UIKit
 import XCTest
 @testable import ArtHouseCapture
 
 @MainActor
 private final class FakeCamera: StationCamera {
     var ready = true
+    var adjusting = false
     var count = 0
     var onShot: (() -> Void)?
     var fail = false
-    let original = Data([0xff, 0xd8, 0xff, 0xda, 1, 2, 3, 0xff, 0xd9])
+    var profile: Framing?
+    var angle: CGFloat = 90
+    func prepare(_ state: StationState) {}
+    func framing(for state: StationState) -> Framing? { profile }
+    var original = Data([0xff, 0xd8, 0xff, 0xda, 1, 2, 3, 0xff, 0xd9])
 
-    func jpeg() async throws -> Data {
+    func jpeg(angle: CGFloat) async throws -> Data {
         count += 1
         onShot?()
         if fail { throw CameraProblem.capture }
@@ -47,9 +53,16 @@ private final class Mac: StationService {
                             unconfirmed: unconfirmed, captureSeq: seq, uploadSeq: versions.values.max() ?? 0)
     }
 
+    var edits = 0
+    func change(_ action: StationAPI.SlotAction, id: String) async throws -> StationState {
+        edits += 1
+        if case let .select(name) = action { selected = name }
+        return try await station()
+    }
+
     func heartbeat() async throws {}
 
-    func upload(_ jpeg: Data, id: String, slot: String, command: Int?) async throws -> Int {
+    func upload(_ jpeg: Data, id: String, slot: String, command: Int?, review: String?) async throws -> Int {
         XCTAssertEqual(id, self.id)
         XCTAssertEqual(slot, selected)
         uploads.append((jpeg, slot, command))
@@ -366,6 +379,7 @@ extension StationTests {
             case "POST /station/camera/heartbeat":
                 XCTAssertEqual(body, Data("{}".utf8))
             case "PUT /sessions/station-fixture/photos/front":
+                XCTAssertEqual(request.value(forHTTPHeaderField: "X-Framing-Review"), "check")
                 XCTAssertEqual(request.value(forHTTPHeaderField: "X-Capture-Seq"), expected.map(String.init))
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "image/jpeg")
                 XCTAssertEqual(body, jpeg)
@@ -386,7 +400,7 @@ extension StationTests {
         XCTAssertEqual(paths, ["GET /health", "GET /station", "POST /station/camera/heartbeat"])
         for command: Int? in [nil, 8] {
             expected = command
-            let version = try await api.upload(jpeg, id: "station-fixture", slot: "front", command: command)
+            let version = try await api.upload(jpeg, id: "station-fixture", slot: "front", command: command, review: "check")
             try await api.confirm(id: "station-fixture", slot: "front", version: version, command: command)
         }
         XCTAssertEqual(paths.count, 7)
@@ -395,5 +409,157 @@ extension StationTests {
             _ = try await api.testConnection()
             XCTFail("Bad token accepted")
         } catch { XCTAssertEqual(error as? StationError, .token) }
+    }
+}
+
+extension StationTests {
+    func testFlexibleStationStateAndSkippedSelection() throws {
+        let names = ["front", "back", "corners", "serial", "detail", "detail_2", "page_2"]
+        let info: [[String: Any]] = names.enumerated().map { i, name in
+            ["name": name, "order": i, "label": name.capitalized, "required": i < 2, "extra": i >= 4]
+        }
+        var body: [String: Any] = ["status": "capturing", "id": "station-fixture", "sku": "AHA-0001",
+            "item_type": "baseball_card", "camera_connected": true, "slots": names, "slot_info": info,
+            "uploaded_slots": ["front", "back", "detail_2"], "versions": ["front": 1, "back": 2, "detail_2": 3],
+            "skipped_slots": ["serial", "corners", "detail", "page_2"], "capture_seq": 0, "upload_seq": 3]
+        func decode() throws -> StationState {
+            try StationState.decode(JSONSerialization.data(withJSONObject: body))
+        }
+        XCTAssertNil(try decode().currentSlot)
+        body["current_slot"] = "serial"
+        XCTAssertThrowsError(try decode())
+        body["current_slot"] = "detail_2"
+        XCTAssertEqual(try decode().selected?.extra, true)
+        body["skipped_slots"] = ["front"]
+        XCTAssertThrowsError(try decode())
+        body["skipped_slots"] = []
+        var unsafe = info
+        unsafe[6]["name"] = "../file"
+        body["slot_info"] = unsafe
+        body["slots"] = Array(names.dropLast()) + ["../file"]
+        XCTAssertThrowsError(try decode())
+    }
+
+    func testGuideBoundsMarginExclusionZoomAndModePersistence() throws {
+        var p = Framing(left: -1, right: 1.5, top: -1, bottom: 2, margin: 0.05, zoom: 6).normalized
+        XCTAssertEqual(p.pixels(width: 1000, height: 800), CGRect(x: 50, y: 40, width: 900, height: 720))
+        XCTAssertTrue(p.overlap)
+        XCTAssertEqual(p.zoom(in: 1...3), 3)
+        p.zoom = 0
+        XCTAssertEqual(p.zoom(in: 1...3), 1)
+        p.zoom = 2
+        p.exclusion = 0.02
+        XCTAssertFalse(p.overlap)
+        p.focus = CGPoint(x: 0.35, y: 0.6)
+        p.calibratedAngle = 90
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        p.save("baseball_card", to: defaults)
+        XCTAssertEqual(Framing.load("baseball_card", from: defaults), p)
+        XCTAssertEqual(Framing.load("memorabilia", from: defaults), Framing.preset("memorabilia"))
+        var shot = Shot(id: "station-test", slot: "front", previousUpload: 0, framing: p, angle: 90)
+        XCTAssertEqual(shot.review, "check")
+        shot.angle = 0
+        XCTAssertEqual(shot.review, "uncalibrated")
+        shot.framing?.exclusion = 0.25
+        XCTAssertEqual(shot.review, "retake")
+    }
+
+    @MainActor private func syntheticImage() throws -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 400, height: 200), format: format).image { c in
+            UIColor.red.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 200, height: 200))
+            UIColor.blue.setFill()
+            c.fill(CGRect(x: 200, y: 0, width: 200, height: 200))
+        }
+    }
+
+    @MainActor func testRotatedCropUsesUprightTopAndRejectsBadInput() throws {
+        let source = try XCTUnwrap(syntheticImage().cgImage)
+        let original = try XCTUnwrap(UIImage(cgImage: source, scale: 1, orientation: .right).jpegData(compressionQuality: 1))
+        let p = Framing(left: 0, right: 1, top: 0, bottom: 0.25, margin: 0)
+        let crop = try XCTUnwrap(UIImage(data: p.listing(original)))
+        XCTAssertEqual(crop.size, CGSize(width: 200, height: 100))
+        let pixel = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+            bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        pixel.draw(try XCTUnwrap(crop.cgImage), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertGreaterThan(try XCTUnwrap(pixel.data).load(as: UInt8.self), 220)
+        XCTAssertThrowsError(try p.listing(Data()))
+    }
+
+    @MainActor func testCropRetryUsesSavedListingAndKeepsOriginal() async throws {
+        let f = Fixture()
+        f.camera.original = try XCTUnwrap(syntheticImage().jpegData(compressionQuality: 1))
+        f.camera.profile = Framing(left: 0.25, right: 0.75, top: 0, bottom: 1, margin: 0)
+        f.mac.pending = 1
+        f.mac.failPut = true
+        await f.engine.cycle(f.mac)
+        let journal = try await f.originals.read(f.mac.id)
+        let shot = try XCTUnwrap(journal.pending)
+        let uploaded = try XCTUnwrap(f.mac.uploads.first?.data)
+        XCTAssertEqual(UIImage(data: uploaded)?.size, CGSize(width: 200, height: 200))
+        f.camera.profile = .preset("memorabilia")
+        f.mac.failPut = false
+        await f.launch().cycle(f.mac)
+        XCTAssertEqual(f.mac.uploads.map(\.data), [uploaded, uploaded])
+        let original = try await f.originals.bytes(shot)
+        XCTAssertEqual(original, f.camera.original)
+        XCTAssertEqual(f.camera.count, 1)
+    }
+}
+
+extension StationTests {
+    @MainActor func testCalibrationPausesDesktopAndShutterUntilReady() async {
+        let f = Fixture()
+        f.engine.calibrating = true
+        f.mac.pending = 12
+        await f.press()
+        XCTAssertFalse(f.engine.canPress)
+        XCTAssertEqual(f.camera.count, 0)
+        f.engine.calibrating = false
+        f.camera.adjusting = true
+        await f.engine.cycle(f.mac)
+        XCTAssertEqual(f.camera.count, 0)
+        f.camera.adjusting = false
+        await f.engine.cycle(f.mac)
+        XCTAssertEqual(f.camera.count, 1)
+        XCTAssertEqual(f.mac.confirmations.first?.command, 12)
+    }
+
+    @MainActor func testPhoneEditsCheckFreshSelection() async {
+        let f = Fixture()
+        await f.engine.cycle(f.mac)
+        f.engine.change(.select("back"))
+        await f.engine.cycle(f.mac)
+        XCTAssertEqual(f.engine.state?.currentSlot, "back")
+        f.engine.change(.select("front"))
+        f.mac.selected = "corners"
+        await f.engine.cycle(f.mac)
+        XCTAssertEqual(f.mac.edits, 1)
+        XCTAssertEqual(f.engine.state?.currentSlot, "corners")
+    }
+
+    func testPhoneSlotActions() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [IntakeStub.self]
+        let api = StationAPI(settings: try IntakeSettings("http://mac.local:8787", token: UUID().uuidString),
+                             session: URLSession(configuration: config))
+        defer { IntakeStub.handle = nil; api.session.invalidateAndCancel() }
+        let actions: [(StationAPI.SlotAction, String, [String: Any])] = [
+            (.add("page", 5), "add-slot", ["label": "page", "expected_count": 5]),
+            (.skip("corners"), "skip-slot", ["slot": "corners"]),
+            (.select("detail_2"), "select-slot", ["slot": "detail_2"])
+        ]
+        for (action, route, fields) in actions {
+            IntakeStub.handle = { request, bytes in
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.url?.path, "/station/sessions/station-fixture/" + route)
+                let body = try? JSONSerialization.jsonObject(with: bytes) as? NSDictionary
+                XCTAssertEqual(body, fields as NSDictionary)
+                return (200, #"{"status":"idle","id":null,"camera_connected":true}"#)
+            }
+            _ = try await api.change(action, id: "station-fixture")
+        }
     }
 }

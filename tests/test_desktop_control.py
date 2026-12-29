@@ -79,6 +79,19 @@ class DesktopTests(unittest.TestCase):
         result = self.call("PUT", self.photos + slot, image)
         return self.action("photo-complete", slot=slot, upload_seq=result["upload_seq"])
 
+    def test_framing_review_follows_current_retake(self):
+        self.create()
+        for version, flag in enumerate(("retake", "uncalibrated", "check"), 1):
+            self.action("select-slot", slot="front")
+            self.call("PUT", self.photos + "front", FRONT, **{"X-Framing-Review": flag})
+            self.action("photo-complete", slot="front", upload_seq=version)
+            self.assertEqual(self.state()["framing_review"], {"front": flag})
+        self.shoot("back")
+        self.action("finish")
+        m = json.loads((self.folder / "manifest.json").read_text())
+        self.assertEqual(m["photos"]["front"]["framing_review"], "check")
+        self.assertNotIn("framing_review", m["photos"]["back"])
+
     def test_two_photo_card_and_watcher_contract(self):
         state = self.create()
         self.assertEqual([x["name"] for x in state["slot_info"] if x["required"]],

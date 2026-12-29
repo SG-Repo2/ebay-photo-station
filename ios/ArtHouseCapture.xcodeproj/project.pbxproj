@@ -14,6 +14,7 @@
 		5245AD4CA401ACF79A1C7EF2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5678745CD63CC7CCF8B5702 /* ContentView.swift */; };
 		7358811EFAC68586FFB95F89 /* CameraCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = C44E644F943F8F8D48864764 /* CameraCapture.swift */; };
 		7AE966807261E8350E5FB088 /* StationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2C0CF89A6DCA3EF1B9B60E3 /* StationEngine.swift */; };
+		BEA310229FFF416CB693E603 /* Framing.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA0F7D711BFF484899622BAA /* Framing.swift */; };
 		84EA83D307A89745C5C9DC14 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 894C4AD072344274D26E9252 /* Foundation.framework */; };
 		A1973E1C6BB96F43FA51B8D6 /* StationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF97204C855BD25661B2B448 /* StationTests.swift */; };
 		AD72CBF93F1C9928286A49BD /* StationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7390602E230FD0C8C97456 /* StationView.swift */; };
@@ -51,6 +52,7 @@
 		C5678745CD63CC7CCF8B5702 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		CD7390602E230FD0C8C97456 /* StationView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StationView.swift; sourceTree = "<group>"; };
 		E2C0CF89A6DCA3EF1B9B60E3 /* StationEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StationEngine.swift; sourceTree = "<group>"; };
+		BA0F7D711BFF484899622BAA /* Framing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Framing.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -127,6 +129,7 @@
 				1A53CB1B2B78328507885220 /* Shutter.swift */,
 				952E38DE4F725C8E30CC514C /* StationAPI.swift */,
 				E2C0CF89A6DCA3EF1B9B60E3 /* StationEngine.swift */,
+				BA0F7D711BFF484899622BAA /* Framing.swift */,
 				CD7390602E230FD0C8C97456 /* StationView.swift */,
 				8B84BEB7068F539733E6FB21 /* Uploader.swift */,
 				C4422FFC6175BD5C5FD266D6 /* Info.plist */,
@@ -241,6 +244,7 @@
 				AF442D36A0B0E49D57CBAD5E /* Shutter.swift in Sources */,
 				2A9FDF01E7EC3373C5F362FA /* StationAPI.swift in Sources */,
 				7AE966807261E8350E5FB088 /* StationEngine.swift in Sources */,
+				BEA310229FFF416CB693E603 /* Framing.swift in Sources */,
 				AD72CBF93F1C9928286A49BD /* StationView.swift in Sources */,
 				12F279587EF99A1D8A451459 /* Uploader.swift in Sources */,
 			);

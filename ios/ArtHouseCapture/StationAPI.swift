@@ -50,6 +50,35 @@ struct StationState: Decodable, Equatable {
     let captureSeq: Int?
     let uploadSeq: Int?
 
+    struct Slot: Decodable, Equatable {
+        let name: String
+        let label: String
+        let order: Int
+        let required: Bool
+        let extra: Bool
+    }
+    var slotInfo: [Slot]? = nil
+    var skippedSlots: [String]? = nil
+    var selected: Slot? { slotInfo?.first { $0.name == currentSlot } }
+
+    private func validLayout(_ slots: [String], base: [String]) -> Bool {
+        guard slots.starts(with: base), Set(slots).count == slots.count else { return false }
+        guard let info = slotInfo else { return slots == base && (skippedSlots ?? []).isEmpty }
+        guard info.map(\.name) == slots else { return false }
+        let skipped = skippedSlots ?? []
+        guard Set(skipped).isSubset(of: slots), Set(skipped).isDisjoint(with: uploadedSlots ?? []),
+              !skipped.contains(where: { $0 == currentSlot }) else { return false }
+        for (i, slot) in info.enumerated() {
+            guard slot.order == i, slot.extra == (i >= 4),
+                  slot.required == (i < (itemType == "baseball_card" ? 2 : 4)),
+                  !slot.required || !skipped.contains(slot.name),
+                  i < 4 || (slot.name.count <= 32 &&
+                    slot.name.wholeMatch(of: #/detail|(?:detail|page)_[0-9]+/#) != nil)
+            else { return false }
+        }
+        return true
+    }
+
     static func decode(_ data: Data) throws -> Self {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -59,12 +88,13 @@ struct StationState: Decodable, Equatable {
                        "memorabilia": ["front", "back", "detail", "damage"]]
         guard state.status == "capturing",
               let id = state.id, id.wholeMatch(of: #/station-[a-z0-9-]{1,56}/#) != nil,
-              let slots = state.slots, slots == layouts[state.itemType ?? ""], state.sku != nil,
+              let slots = state.slots, let base = layouts[state.itemType ?? ""],
+              state.validLayout(slots, base: base), state.sku != nil,
               let uploaded = state.uploadedSlots, let versions = state.versions,
               Set(uploaded) == Set(versions.keys), Set(uploaded).isSubset(of: slots),
               let upload = state.uploadSeq, upload >= 0, upload == (versions.values.max() ?? 0),
               let capture = state.captureSeq, capture >= 0,
-              state.currentSlot.map(slots.contains) ?? (Set(uploaded) == Set(slots)),
+              state.currentSlot.map(slots.contains) ?? (Set(uploaded + (state.skippedSlots ?? [])) == Set(slots)),
               state.pendingCapture.map({ $0.slot == state.currentSlot && $0.seq == capture && capture > 0 }) ?? true,
               state.unconfirmed.map({ $0 == state.currentSlot && versions[$0] == upload }) ?? true
         else { throw StationError.invalid }
@@ -136,9 +166,10 @@ struct IntakeSettings {
 }
 
 protocol StationService {
+    func change(_ action: StationAPI.SlotAction, id: String) async throws -> StationState
     func station() async throws -> StationState
     func heartbeat() async throws
-    func upload(_ jpeg: Data, id: String, slot: String, command: Int?) async throws -> Int
+    func upload(_ jpeg: Data, id: String, slot: String, command: Int?, review: String?) async throws -> Int
     func confirm(id: String, slot: String, version: Int, command: Int?) async throws
 }
 
@@ -164,7 +195,7 @@ struct StationAPI: StationService {
     }()
 
     func request(_ method: String, _ path: String, body: Data? = nil,
-                 contentType: String = "application/json", command: Int? = nil) async throws -> Data {
+                 contentType: String = "application/json", command: Int? = nil, review: String? = nil) async throws -> Data {
         var request = URLRequest(url: settings.base.appendingPathComponent(path))
         request.httpMethod = method
         request.httpBody = body
@@ -174,6 +205,7 @@ struct StationAPI: StationService {
             request.setValue(settings.token, forHTTPHeaderField: "X-Intake-Token")
         }
         if let command { request.setValue(String(command), forHTTPHeaderField: "X-Capture-Seq") }
+        if let review { request.setValue(review, forHTTPHeaderField: "X-Framing-Review") }
         let result: (Data, URLResponse)
         do {
             result = try await session.data(for: request)
@@ -219,6 +251,29 @@ struct StationAPI: StationService {
         return try await station()
     }
 
+    enum SlotAction {
+        case add(String, Int), skip(String), select(String)
+    }
+
+    func change(_ action: SlotAction, id: String) async throws -> StationState {
+        let route: String
+        let fields: [String: Any]
+        switch action {
+        case let .add(label, count):
+            route = "add-slot"
+            fields = ["label": label, "expected_count": count]
+        case let .skip(name):
+            route = "skip-slot"
+            fields = ["slot": name]
+        case let .select(name):
+            route = "select-slot"
+            fields = ["slot": name]
+        }
+        let data = try await request("POST", "station/sessions/\(id)/\(route)",
+                                     body: JSONSerialization.data(withJSONObject: fields))
+        return try StationState.decode(data)
+    }
+
     func station() async throws -> StationState {
         try await StationState.decode(request("GET", "station"))
     }
@@ -227,10 +282,10 @@ struct StationAPI: StationService {
         _ = try await request("POST", "station/camera/heartbeat", body: Data("{}".utf8))
     }
 
-    func upload(_ jpeg: Data, id: String, slot: String, command: Int?) async throws -> Int {
+    func upload(_ jpeg: Data, id: String, slot: String, command: Int?, review: String?) async throws -> Int {
         struct Receipt: Decodable { let slot: String, bytes: Int, upload_seq: Int }
         let data = try await request("PUT", "sessions/\(id)/photos/\(slot)", body: jpeg,
-                                     contentType: "image/jpeg", command: command)
+                                     contentType: "image/jpeg", command: command, review: review)
         guard let receipt = try? JSONDecoder().decode(Receipt.self, from: data),
               receipt.slot == slot, receipt.bytes == jpeg.count, receipt.upload_seq > 0
         else { throw StationError.invalid }

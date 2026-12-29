@@ -6,6 +6,7 @@ struct StationView: View {
     @Binding var mode: RootView.Mode
     @StateObject private var camera: CameraCapture
     @StateObject private var engine: StationEngine
+    @State private var editing = false
     @State private var settings = false
     @State private var volumeTest = false
     @State private var volumeFailed = false
@@ -21,7 +22,7 @@ struct StationView: View {
 
     private var active: Bool { scene == .active && !settings }
     private var live: Bool { active && engine.connected && engine.state?.id != nil }
-    private var armed: Bool { live && camera.ready && engine.canPress }
+    private var armed: Bool { !editing && live && camera.ready && engine.canPress }
     private var busy: Bool { engine.phase != .ready }
 
     var body: some View {
@@ -36,7 +37,7 @@ struct StationView: View {
                 } else {
                     VStack(spacing: 0) {
                         preview
-                        controls.fixedSize(horizontal: false, vertical: true)
+                        controls.frame(height: min(editing ? 350 : engine.state?.id == nil ? 225 : 365, area.size.height * 0.52))
                     }
                 }
             }
@@ -53,6 +54,7 @@ struct StationView: View {
         .onChange(of: active && engine.state?.id != nil, initial: true) { _, awake in
             UIApplication.shared.isIdleTimerDisabled = awake
         }
+        .onAppear { camera.loadMode(camera.kind) }
         .onDisappear {
             camera.stop()
             UIApplication.shared.isIdleTimerDisabled = false
@@ -74,8 +76,14 @@ struct StationView: View {
                     Text("Station").bold()
                     Image(systemName: "chevron.down").font(.caption.bold())
                 }.frame(minHeight: 44)
-            }.disabled(busy)
+            }.disabled(busy || editing)
             Spacer()
+            Button {
+                engine.calibrating = true
+                editing = true
+            } label: {
+                Image(systemName: "viewfinder").frame(width: 44, height: 44)
+            }.accessibilityLabel("Calibrate framing").disabled(busy || editing || engine.state?.pendingCapture != nil)
             let online = engine.connected && !engine.heartbeatFailed
             Label(online ? "Connected" : address.isEmpty ? "Set up Mac" : "Offline",
                   systemImage: online ? "wifi" : "wifi.slash")
@@ -83,14 +91,20 @@ struct StationView: View {
                 .foregroundStyle(online ? Color.mint : Color.secondary)
             Button { settings = true } label: {
                 Image(systemName: "gearshape").frame(width: 44, height: 44)
-            }.accessibilityLabel("Station settings").disabled(busy)
+            }.accessibilityLabel("Station settings").disabled(busy || editing)
         }.padding(.leading, 18).padding(.trailing, 6)
     }
 
     private var preview: some View {
         ZStack {
             Color.black
-            CameraPreview(session: camera.session, shutter: armed && !volumeTest ? { engine.press() } : nil)
+            CameraPreview(session: camera.session, shutter: armed && !volumeTest ? { engine.press() } : nil,
+                          framing: camera.profile, focus: { point in
+                guard !busy && !camera.locked else { return }
+                var profile = camera.profile
+                profile.focus = point
+                camera.apply(profile)
+            })
             if let problem = camera.problem {
                 VStack(spacing: 8) {
                     Image(systemName: "camera.fill").font(.title)
@@ -98,7 +112,7 @@ struct StationView: View {
                     Button("Retry camera") { camera.start() }.buttonStyle(.bordered)
                 }.padding()
             } else if !camera.ready { ProgressView() }
-            if volumeTest && live && camera.ready && engine.state?.currentSlot != nil {
+            if !editing && volumeTest && live && camera.ready && engine.state?.currentSlot != nil {
                 VolumeShutter(enabled: armed, fire: { engine.press() }, unavailable: {
                     volumeTest = false
                     volumeFailed = true
@@ -112,7 +126,18 @@ struct StationView: View {
         }
     }
 
-    private var controls: some View {
+    @ViewBuilder private var controls: some View {
+        if editing {
+            Calibration(camera: camera, inSession: engine.state?.id != nil) {
+                editing = false
+                engine.calibrating = false
+            }
+        } else {
+            capturePanel
+        }
+    }
+
+    private var capturePanel: some View {
         ViewThatFits(in: .vertical) {
             panel
             ScrollView { panel }
@@ -129,25 +154,38 @@ struct StationView: View {
                 Text("\(sku)  ·  \(type == "baseball_card" ? "Baseball card" : "Memorabilia")")
                     .font(.headline.monospacedDigit())
             }
-            Text(slot?.uppercased() ?? (inSession ? "COMPLETE" : "IDLE"))
+            Text((station?.selected?.label ?? slot)?.uppercased() ?? (inSession ? "COMPLETE" : "IDLE"))
                 .font(.system(size: 62, weight: .black, design: .rounded))
                 .foregroundStyle(slot == nil ? .white : amber)
                 .minimumScaleFactor(0.44).lineLimit(1)
-            if let slots = station?.slots {
-                HStack(alignment: .top, spacing: 4) {
-                    ForEach(slots, id: \.self) { name in
-                        let saved = station?.uploadedSlots?.contains(name) == true && station?.unconfirmed != name
-                        VStack(spacing: 3) {
-                            Image(systemName: saved ? "checkmark.circle.fill" : name == slot ? "circle.inset.filled" : "circle")
-                            Text(name.capitalized).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .foregroundStyle(name == slot ? amber : saved ? Color.mint : Color.secondary)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityValue(saved ? "Uploaded" : "Missing")
+            if let station, let slots = station.slots {
+                slotBar(station, slots)
+                HStack {
+                    if let selected = station.selected {
+                        Text(selected.required ? "Required" : selected.extra ? "Extra" : "Optional")
+                            .font(.caption.bold())
                     }
-                }
+                    Spacer()
+                    if station.slotInfo != nil {
+                        if let selected = station.selected, !selected.required, !retake {
+                            Button("Skip") { change(.skip(selected.name)) }
+                        }
+                        Menu("Add Photo") {
+                            Button("Detail") { change(.add("detail", slots.count)) }
+                            Button("Page") { change(.add("page", slots.count)) }
+                        }
+                    }
+                    Button { camera.apply(camera.profile, lock: !camera.locked) } label: {
+                        Image(systemName: camera.locked ? "lock.fill" : "lock.open")
+                        Text("\(camera.profile.zoom, specifier: "%.1f")×")
+                    }.accessibilityLabel(camera.locked ? "Unlock focus and exposure" : "Lock focus and exposure")
+                }.buttonStyle(.bordered).disabled(!live || busy || camera.adjusting || station.pendingCapture != nil || station.unconfirmed != nil)
+                Text(camera.profile.overlap ? "Retake · Rig zone inside crop" :
+                     camera.profile.calibratedAngle != camera.angle ? "Calibrate this orientation · Check crop" :
+                     "Check item edges and rig on Mac")
+                    .font(.caption).foregroundStyle(camera.profile.overlap ? Color.red : amber)
             }
+            if let message = camera.controlIssue { Text(message).foregroundStyle(.orange) }
             if let issue = engine.issue {
                 Text(issue).font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center)
             } else if engine.heartbeatFailed {
@@ -167,6 +205,34 @@ struct StationView: View {
                     .disabled(!armed).opacity(armed || busy ? 1 : 0.5)
             }
         }.padding(.horizontal, 18).padding(.vertical, 12).frame(maxWidth: .infinity)
+    }
+
+    private func change(_ action: StationAPI.SlotAction) {
+        engine.change(action)
+    }
+
+    private func slotBar(_ station: StationState, _ slots: [String]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: true) {
+                HStack(spacing: 8) {
+                    ForEach(slots, id: \.self) { name in
+                        let saved = station.uploadedSlots?.contains(name) == true && station.unconfirmed != name
+                        let skipped = station.skippedSlots?.contains(name) == true
+                        let current = name == station.currentSlot
+                        Button { change(.select(name)) } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: saved ? "checkmark.circle.fill" : skipped ? "minus.circle" : current ? "circle.inset.filled" : "circle")
+                                Text(name.replacingOccurrences(of: "_", with: " ").capitalized).font(.caption.bold())
+                            }.frame(minWidth: 62, minHeight: 44)
+                        }.foregroundStyle(current ? amber : saved ? Color.mint : Color.secondary)
+                            .accessibilityValue(saved ? "Retake" : skipped ? "Skipped" : "Missing")
+                            .id(name)
+                    }
+                }
+            }.onChange(of: station.currentSlot, initial: true) { _, slot in
+                if let slot { proxy.scrollTo(slot, anchor: .center) }
+            }
+        }.frame(height: 50).disabled(!live || busy || station.pendingCapture != nil || station.unconfirmed != nil)
     }
 
     private func action(_ title: String, icon: String, perform: @escaping () -> Void) -> some View {
@@ -265,5 +331,84 @@ struct StationSettings: View {
             success = false
             result = error.localizedDescription
         }
+    }
+}
+
+private struct Calibration: View {
+    @ObservedObject var camera: CameraCapture
+    let inSession: Bool
+    let close: () -> Void
+
+    private func binding<T>(_ key: WritableKeyPath<Framing, T>) -> Binding<T> {
+        Binding(get: { camera.profile[keyPath: key] }, set: { value in
+            var next = camera.profile
+            next[keyPath: key] = value
+            next.calibratedAngle = nil
+            camera.apply(next)
+        })
+    }
+
+    private func slider(_ label: String, _ key: WritableKeyPath<Framing, CGFloat>,
+                        _ range: ClosedRange<CGFloat>) -> some View {
+        HStack {
+            Text(label).frame(width: 66, alignment: .leading)
+            Slider(value: binding(key), in: range)
+            Text(camera.profile[keyPath: key], format: .percent.precision(.fractionLength(1)))
+                .monospacedDigit().frame(width: 64, alignment: .trailing)
+        }.font(.footnote)
+    }
+
+    var body: some View {
+        let p = camera.profile
+        VStack(spacing: 8) {
+            HStack {
+                Button("Cancel") { camera.loadMode(camera.kind); close() }
+                Spacer()
+                Text("Calibrate").bold()
+                Spacer()
+                Button("Save") {
+                    var value = camera.profile
+                    value.calibratedAngle = camera.angle
+                    value.save(camera.kind)
+                    camera.apply(value)
+                    close()
+                }.disabled(!camera.ready || camera.adjusting || camera.controlIssue != nil || p.overlap)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Mode", selection: Binding(get: { camera.kind }, set: { camera.loadMode($0) })) {
+                        Text("Card").tag("baseball_card")
+                        Text("Memorabilia").tag("memorabilia")
+                    }.pickerStyle(.segmented).disabled(inSession)
+                    Text("Match dashes to tape. Keep the item inside mint with space on all sides. Red marks the rig or wall. Tap preview for focus and exposure.")
+                        .font(.footnote)
+                    if p.overlap { Text("Move the crop clear of red before saving.").foregroundStyle(.red) }
+                    if let issue = camera.controlIssue { Text(issue).foregroundStyle(.orange) }
+                    HStack {
+                        Text("Zoom")
+                        if camera.zoomRange.lowerBound < camera.zoomRange.upperBound {
+                            Slider(value: binding(\.zoom), in: camera.zoomRange)
+                        }
+                        Text("\(p.zoom, specifier: "%.2f")×").monospacedDigit()
+                    }
+                    HStack {
+                        ForEach([1.0, 1.5, 2, 3], id: \.self) { zoom in
+                            Button("\(zoom, specifier: "%.1f")×") { binding(\.zoom).wrappedValue = CGFloat(zoom) }
+                                .disabled(!camera.zoomRange.contains(CGFloat(zoom)))
+                        }
+                    }.buttonStyle(.bordered)
+                    slider("Left", \.left, 0...max(0.001, p.right - 0.15))
+                    slider("Right", \.right, min(0.999, p.left + 0.15)...1)
+                    slider("Top", \.top, 0...max(0.001, p.bottom - 0.15))
+                    slider("Bottom", \.bottom, min(0.999, p.top + 0.15)...1)
+                    slider("Inset", \.margin, 0...0.1)
+                    Picker("Exclude edge", selection: binding(\.edge)) {
+                        ForEach(Framing.Edge.allCases, id: \.self) { Text($0.rawValue.capitalized) }
+                    }.pickerStyle(.segmented)
+                    slider("Rig", \.exclusion, 0...0.85)
+                    Button("Reset this mode to defaults") { camera.apply(.preset(camera.kind)) }
+                }
+            }
+        }.padding().frame(maxHeight: 350)
     }
 }
