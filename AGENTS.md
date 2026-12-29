@@ -79,10 +79,28 @@ vendor account, private chat history or additional package is required.
 
 ## Protect the product and the data
 
-- Keep the two-phone and Solo flows. Camera owns original photos, Remote receives
-  thumbnails, and the Mac accepts JPEGs on a trusted LAN. Preserve pending photos
-  until all expected slots and server completion are confirmed. A retry must not
-  silently duplicate an item or discard a retake.
+- **Primary capture flow.** On 2026-12-29, Sean approved desktop web control
+  on his Mac, a camera-only iPhone on the overhead tripod and a detachable
+  Bluetooth shutter. Claim a separate task and state a plan before implementing
+  this design.
+  - The Mac intake server is the source of truth for session state, item type,
+    SKU, note, current slot, retakes, auto-advance and completion. The desktop
+    web UI controls the session and shows thumbnails. Keep a desktop capture
+    button available if the shutter disconnects.
+  - The camera phone owns the originals, shows the preview, current slot and
+    status, captures on a shutter press or desktop command, and uploads JPEGs
+    over a trusted LAN. Preserve pending photos until the server confirms all
+    expected slots and session completion. Retries must never silently duplicate
+    an item or discard a retake.
+  - Pair the detachable shutter (“liphisy”) only with the camera phone. Sean
+    verified that a press raises volume on the iPhone Home Screen and takes a
+    picture in Apple Camera. Treat it as a Bluetooth volume-up trigger. Prefer
+    Apple’s system capture-event API where supported. Use volume-change
+    observation as a fallback only after testing it on the physical camera
+    phone. Shutter handling in Art House Capture remains unverified.
+  - Keep the two-phone and Solo flows as fallbacks, including thumbnail
+    delivery to Remote in two-phone mode. Do not remove either flow without
+    Sean’s explicit approval.
 - Keep the Python intake server standard-library only. Test on loopback with an
   ephemeral port, temporary storage and synthetic fixtures. Never run a test
   against real intake or rebuild the live workbook. Never expose intake publicly.
