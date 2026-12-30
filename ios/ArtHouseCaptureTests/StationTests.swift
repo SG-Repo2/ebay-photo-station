@@ -563,3 +563,77 @@ extension StationTests {
         }
     }
 }
+
+extension StationTests {
+    func testRemoteCalibrationAndFocusMapping() throws {
+        let raw = #"{"zoom_factor":3,"guide_rect":[0.2,0.25,0.7,0.8],"inset":0.03,"exclusion_edge":"left","exclusion_width":0.23,"focus_point":[0.2,0.7]}"#
+        let patch = try JSONDecoder().decode(CameraPatch.self, from: Data(raw.utf8))
+        var card = Framing.preset("baseball_card")
+        card.calibratedAngle = 90
+        let result = try patch.updated(card, kind: "baseball_card", angle: 90, range: 1...2)
+        XCTAssertEqual(result.zoom, 2)
+        XCTAssertEqual(result.focus.x, 0.7, accuracy: 0.001)
+        XCTAssertEqual(result.focus.y, 0.8, accuracy: 0.001)
+        XCTAssertTrue(result.overlap)
+        XCTAssertNil(result.calibratedAngle)
+        XCTAssertEqual(result.margin, 0.03)
+        XCTAssertEqual(CameraPatch.sensorPoint(CGPoint(x: 0, y: 1), angle: 270), .zero)
+        XCTAssertThrowsError(try CameraPatch(guide_rect: [1]).updated(card, kind: "baseball_card",
+                                                                   angle: 0, range: 1...2))
+        let reset = try CameraPatch(action: "reset").updated(result, kind: "memorabilia", angle: 0, range: 1...3)
+        XCTAssertEqual(reset, .preset("memorabilia"))
+    }
+
+    func testPreviewJPEGSizeAndOrientation() throws {
+        let context = CIContext(options: [.useSoftwareRenderer: true])
+        let image = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 160, width: 1280, height: 960))
+        for angle: CGFloat in [0, 90, 180, 270] {
+            let data = try XCTUnwrap(PreviewJPEG.encode(image, angle: angle, context: context))
+            let jpeg = try XCTUnwrap(UIImage(data: data))
+            XCTAssertLessThan(data.count, 384 * 1024)
+            XCTAssertEqual(jpeg.size.width, 640, accuracy: 1)
+            XCTAssertEqual(jpeg.size.height, angle == 0 || angle == 180 ? 480 : 853, accuracy: 1)
+        }
+    }
+
+    func testCameraWireLeaseAndFrameIsolation() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [IntakeStub.self]
+        let api = StationAPI(settings: try IntakeSettings("http://127.0.0.1:12345", token: "fixture"),
+                             session: URLSession(configuration: config))
+        defer { IntakeStub.handle = nil; api.session.invalidateAndCancel() }
+        let jpeg = Data([255,216,255,218,255,217])
+        IntakeStub.handle = { request, body in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Intake-Token"), "fixture")
+            switch request.url?.path {
+            case "/station/camera/report":
+                XCTAssertEqual(request.httpMethod, "POST")
+                return (200, #"{"enabled":true,"lease":"ticket","calibration_revision":"r","desired_camera_state":{"zoom_factor":3}}"#)
+            case "/station/camera/frame":
+                XCTAssertEqual(request.httpMethod, "PUT")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "X-Preview-Lease"), "ticket")
+                XCTAssertNil(request.value(forHTTPHeaderField: "X-Capture-Seq"))
+                XCTAssertEqual(body, jpeg)
+                return (200, "{}")
+            default: XCTFail("Unexpected photo endpoint"); return (404, "{}")
+            }
+        }
+        let reply = try await api.report(nil, lease: nil, applied: nil)
+        XCTAssertEqual(reply.desired_camera_state?.zoom_factor, 3)
+        try await api.streamFrame(jpeg, lease: XCTUnwrap(reply.lease))
+    }
+
+    @MainActor func testRemoteBusyDuringPendingAndRecovery() async {
+        let f = Fixture()
+        await f.engine.cycle(f.mac)
+        XCTAssertFalse(f.engine.cameraBusy)
+        f.mac.pending = 1
+        f.mac.failConfirmation = true
+        await f.engine.cycle(f.mac)
+        XCTAssertTrue(f.engine.cameraBusy)
+        f.mac.failConfirmation = false
+        await f.engine.cycle(f.mac)
+        XCTAssertFalse(f.engine.cameraBusy)
+        XCTAssertEqual(f.camera.count, 1)
+    }
+}

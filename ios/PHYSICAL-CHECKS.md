@@ -61,3 +61,47 @@ On the updated Mac each cropped photo has a `framing_review` value. **check**
 means inspect manually, **uncalibrated** means confirm the orientation and
 calibration, and **retake** means the marked rig zone overlaps the crop.
 These flags do not prevent capture or send. Review every photo before sending.
+
+## Slice B2 · Laptop preview and calibration
+
+Use an updated disposable server and matching phone build on a trusted private
+network. Set a fresh nonempty intake token on both. Preview and camera controls
+require the token even on loopback. HTTP is unencrypted. Keep the watcher off.
+Check pending recovery before switching servers. Use the tripod in its final
+position, the outer tape if present, and blank props. No inner tape is needed.
+
+1. Leave Station in the foreground. On the Mac open `/control`, enter the token
+   and select **Show live camera**. Verify **Live on Mac** on the phone. Only
+   one tab controls preview. If the camera is idle, select Card. An active
+   session chooses its own mode. Reopen preview after changing sessions.
+2. From the laptop try 1×, 2× and 3× if enabled. For this mount start around
+   3×. Compare the phone image and reported zoom with the laptop. **Max safe**
+   uses the device’s video upscale threshold. Check actual still sharpness
+   separately. Try the slider and ±0.1× buttons. Check unavailable presets
+   against the reported device limits.
+3. Click a detailed corner on the live image to refocus and meter. Clicks
+   release the lock. Let the lens settle and lock focus and exposure. Compare
+   the point in portrait and landscape. Adjust all four dashed edges, inset and
+   red exclusion strip. Verify red overlap warns and disables Save. Leave space
+   for the whole prop inside mint. Save Card Profile. Switch to Memorabilia
+   while idle, repeat and save separately. Reset loads defaults for inspection.
+   Save to persist them. Check both profiles after relaunch and verify rotation
+   prompts recalibration. The Mac mirrors the active phone profile in memory.
+4. Start a card. Enable preview and shoot front and back using only the shutter.
+   Check exactly one thumbnail and advance per press. Compare the saved crop
+   with mint and check all edges for tripod, wall, glare and tape. Select a
+   retake and try desktop Capture. Attempt zoom while a capture is pending and
+   while confirming a photo. Verify no mid-shot change or duplicate. Repeat
+   the six-photo and recovery checks above with preview enabled.
+5. Check **Stop preview**, hiding the tab, closing it, backgrounding the phone
+   and abandoning a disposable session. Confirm uploads of preview JPEGs stop.
+   Frames expire after two seconds and an unrenewed viewer expires after four.
+   Check temporary storage and the manifest for only intentional still photos.
+   Verify the app still captures with preview off.
+6. Record device, orientation, reported fps and JPEG kb/s, and compare equal
+   ten-minute runs with preview off and on at fixed brightness and charge
+   conditions. Use Xcode Instruments for app CPU and energy and record battery
+   percentage change off charger. Note thermal state, latency, focus and any
+   missed shots. Repeat under Low Power Mode. Target about 3 fps normally,
+   with reduced cadence under thermal or power pressure. Treat simulator and
+   loopback numbers separately from physical results.

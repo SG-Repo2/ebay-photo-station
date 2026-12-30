@@ -214,6 +214,59 @@ class DesktopTests(unittest.TestCase):
         self.create(503)
         self.assertIsNone(self.state()["id"])
 
+    def test_preview_requires_configured_token(self):
+        for token, status in [("", 403), ("fixture", 401)]:
+            intake.TOKEN = token
+            for name in ("watch", "report", "adjust"):
+                self.call("POST", "/station/camera/" + name, {}, status)
+            self.call("GET", "/station/camera/frame", status=status)
+            self.call("PUT", "/station/camera/frame", FRONT, status)
+
+    def test_preview_relay_and_capture(self):
+        self.create()
+        intake.TOKEN = "fixture"
+        auth = {"X-Intake-Token": intake.TOKEN}
+        root = "/station/camera/"
+
+        def post(name, data, status=200):
+            return self.call("POST", root + name, data, status, **auth)
+
+        self.assertFalse(post("report", {})["enabled"])
+        watch = post("watch", {"enabled": True})
+        lease = watch["lease"]
+        headers = {**auth, "X-Preview-Lease": lease}
+        report = {"lease": lease, "actual_camera_state": {"mode": "baseball_card", "zoom_factor": 1}}
+        post("report", report)
+        for frame in (FRONT, BACK):
+            self.call("PUT", root + "frame", frame, **headers)
+        self.assertEqual(self.call("GET", root + "frame", **headers), BACK)
+        self.assertFalse(list((self.folder / "photos").iterdir()))
+        cmd = dict(lease=lease, calibration_revision=watch["calibration_revision"], changes={"zoom_factor": 3})
+        post("adjust", {**cmd, "changes": {"inset": 9}}, 400)
+        new = post("adjust", cmd)
+        self.assertEqual(post("report", report)["desired_camera_state"], cmd["changes"])
+        post("report", {**report, "applied": new["calibration_revision"]})
+        post("adjust", cmd, 409)
+        cmd["calibration_revision"] = new["calibration_revision"]
+        self.call("POST", self.base + "/capture", {}, **auth)
+        post("adjust", cmd, 409)
+        self.call("PUT", root + "frame", BACK, **headers)
+        self.call("PUT", self.photos + "front", FRONT, **auth)
+        post("adjust", cmd, 409)
+        self.call("POST", self.base + "/photo-complete", {"slot": "front"}, **auth)
+        self.assertEqual(self.call("GET", self.photos + "front", **auth), FRONT)
+        self.assertNotIn("preview", (self.folder / "manifest.json").read_text())
+        self.server.station.camera.frame_until = 0
+        self.call("GET", root + "frame", status=404, **headers)
+        post("watch", {"enabled": False, "lease": lease})
+        self.call("PUT", root + "frame", BACK, 409, **headers)
+        post("watch", {"enabled": True})
+        self.server.station.camera.deadline = 0
+        self.assertFalse(post("report", report)["enabled"])
+        post("watch", {"enabled": True})
+        self.call("POST", self.base + "/abandon", {"confirm": True}, **auth)
+        self.assertFalse(post("report", report)["enabled"])
+
     def test_shell_and_token(self):
         self.create()
         self.shoot("front")

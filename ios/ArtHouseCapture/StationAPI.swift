@@ -195,11 +195,13 @@ struct StationAPI: StationService {
     }()
 
     func request(_ method: String, _ path: String, body: Data? = nil,
-                 contentType: String = "application/json", command: Int? = nil, review: String? = nil) async throws -> Data {
+                 contentType: String = "application/json", command: Int? = nil, review: String? = nil,
+                 lease: String? = nil) async throws -> Data {
         var request = URLRequest(url: settings.base.appendingPathComponent(path))
         request.httpMethod = method
         request.httpBody = body
-        request.timeoutInterval = method == "PUT" ? 20 : 4
+        request.timeoutInterval = lease != nil ? 2 : method == "PUT" ? 20 : 4
+        if let lease { request.setValue(lease, forHTTPHeaderField: "X-Preview-Lease") }
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         if !settings.token.isEmpty {
             request.setValue(settings.token, forHTTPHeaderField: "X-Intake-Token")
@@ -297,5 +299,41 @@ struct StationAPI: StationService {
         if let command { fields["capture_seq"] = command }
         _ = try await request("POST", "station/sessions/\(id)/photo-complete",
                               body: JSONSerialization.data(withJSONObject: fields))
+    }
+}
+
+struct CameraReport: Encodable {
+    let mode: String
+    let zoom_factor, min_zoom, max_zoom, safe_zoom: CGFloat
+    let lock_focus_exposure: Bool
+    let guide_rect: [CGFloat]
+    let inset: CGFloat
+    let exclusion_edge: Framing.Edge
+    let exclusion_width: CGFloat
+    let needs_calibration, overlap, busy: Bool
+    let preview_fps, kbps: Double
+    let error: String?
+}
+
+struct CameraReply: Decodable {
+    let enabled: Bool
+    let lease, calibration_revision: String?
+    let desired_camera_state: CameraPatch?
+}
+
+extension StationAPI {
+    func report(_ actual: CameraReport?, lease: String?, applied: String?) async throws -> CameraReply {
+        struct Body: Encodable {
+            let actual_camera_state: CameraReport?
+            let lease, applied: String?
+        }
+        let body = Body(actual_camera_state: actual, lease: lease, applied: applied)
+        let data = try await request("POST", "station/camera/report", body: JSONEncoder().encode(body))
+        return try JSONDecoder().decode(CameraReply.self, from: data)
+    }
+
+    func streamFrame(_ data: Data, lease: String) async throws {
+        _ = try await request("PUT", "station/camera/frame", body: data,
+                              contentType: "image/jpeg", lease: lease)
     }
 }

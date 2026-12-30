@@ -144,6 +144,11 @@ final class StationEngine: ObservableObject {
         self.originals = originals
     }
 
+    var cameraBusy: Bool {
+        calibrating || !connected || !camera.ready || camera.adjusting || pendingWork ||
+            phase != .ready || state?.pendingCapture != nil || state?.unconfirmed != nil
+    }
+
     var canPress: Bool {
         !calibrating && connected && camera.ready && !camera.adjusting && state?.currentSlot != nil && state?.unconfirmed == nil
             && phase == .ready && !pendingWork

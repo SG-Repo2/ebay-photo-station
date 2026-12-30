@@ -1,4 +1,6 @@
 import AVFoundation
+import CoreImage
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -29,6 +31,7 @@ final class CameraCapture: ObservableObject, StationCamera {
     @Published private(set) var profile = Framing.load("baseball_card")
     @Published private(set) var zoomRange: ClosedRange<CGFloat> = 1...1
     @Published private(set) var locked = false
+    @Published private(set) var streaming = false
     @Published private(set) var adjusting = false
     @Published private(set) var controlIssue: String?
     private var sessionID: String?
@@ -196,6 +199,61 @@ private final class PhotoDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
         return output.availablePhotoCodecTypes.contains(.jpeg) ? nil : .unavailable
     }
 
+    let sampler = StageSampler()
+    private let video = AVCaptureVideoDataOutput()
+    private var detachAfterPhoto = false
+
+    func readControls() async -> (zoom: CGFloat, safe: CGFloat, locked: Bool) {
+        await withCheckedContinuation { reply in
+            queue.async {
+                guard let device = (self.session.inputs.first as? AVCaptureDeviceInput)?.device else {
+                    reply.resume(returning: (1, 1, false))
+                    return
+                }
+                let safe = min(device.maxAvailableVideoZoomFactor,
+                               max(device.minAvailableVideoZoomFactor, device.activeFormat.videoZoomFactorUpscaleThreshold))
+                reply.resume(returning: (device.videoZoomFactor, safe,
+                                         device.focusMode == .locked && device.exposureMode == .locked))
+            }
+        }
+    }
+
+    func enablePreview() async -> Bool {
+        await withCheckedContinuation { reply in
+            queue.async {
+                self.detachAfterPhoto = false
+                if self.session.outputs.contains(self.video) { reply.resume(returning: true); return }
+                guard self.completion == nil, self.session.isRunning, self.session.canAddOutput(self.video)
+                else { reply.resume(returning: false); return }
+                self.video.alwaysDiscardsLateVideoFrames = true
+                self.session.beginConfiguration()
+                self.session.addOutput(self.video)
+                if let connection = self.video.connection(with: .video), connection.isVideoRotationAngleSupported(0) {
+                    connection.videoRotationAngle = 0
+                }
+                self.video.setSampleBufferDelegate(self.sampler, queue: self.sampler.queue)
+                self.session.commitConfiguration()
+                reply.resume(returning: true)
+            }
+        }
+    }
+
+    func endPreview() {
+        queue.async {
+            self.sampler.cancel()
+            guard self.session.outputs.contains(self.video) else { return }
+            // Avoid changing session outputs mid-exposure.
+            if self.completion != nil { self.detachAfterPhoto = true }
+            else { self.detachVideo() }
+        }
+    }
+
+    private func detachVideo() {
+        video.setSampleBufferDelegate(nil, queue: nil)
+        session.removeOutput(video)
+        detachAfterPhoto = false
+    }
+
     func zoomRange() async -> ClosedRange<CGFloat> {
         await withCheckedContinuation { reply in
             queue.async {
@@ -279,6 +337,7 @@ private final class PhotoDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
             self.completion = nil
             self.captureID = nil
             self.jpeg = nil
+            if self.detachAfterPhoto { self.detachVideo() }
         }
     }
 }
@@ -290,6 +349,7 @@ final class PreviewSurface: UIView {
     private let shade = CAShapeLayer()
     private let tape = CAShapeLayer()
     private let safe = CAShapeLayer()
+    private let centerGuide = CAShapeLayer()
     private let danger = CAShapeLayer()
 
     @objc func tapped(_ gesture: UITapGestureRecognizer) {
@@ -312,7 +372,7 @@ final class PreviewSurface: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        for shape in [shade, danger, tape, safe] where shape.superlayer == nil { layer.addSublayer(shape) }
+        for shape in [shade, danger, tape, centerGuide, safe] where shape.superlayer == nil { layer.addSublayer(shape) }
         let path = UIBezierPath(rect: video)
         path.append(UIBezierPath(rect: rect(framing.crop)))
         shade.path = path.cgPath
@@ -324,7 +384,17 @@ final class PreviewSurface: UIView {
         tape.strokeColor = UIColor.white.cgColor
         tape.fillColor = nil
         tape.lineDashPattern = [5, 4]
-        safe.path = UIBezierPath(rect: rect(framing.crop)).cgPath
+        let crop = rect(framing.crop)
+        let axes = UIBezierPath()
+        axes.move(to: CGPoint(x: crop.minX, y: crop.midY))
+        axes.addLine(to: CGPoint(x: crop.maxX, y: crop.midY))
+        axes.move(to: CGPoint(x: crop.midX, y: crop.minY))
+        axes.addLine(to: CGPoint(x: crop.midX, y: crop.maxY))
+        centerGuide.path = axes.cgPath
+        centerGuide.strokeColor = UIColor.white.withAlphaComponent(0.44).cgColor
+        centerGuide.fillColor = nil
+        centerGuide.lineWidth = 0.75
+        safe.path = UIBezierPath(rect: crop).cgPath
         safe.fillColor = nil
         safe.lineWidth = 2
         safe.strokeColor = (framing.overlap ? UIColor.systemRed : UIColor.systemMint).cgColor
@@ -380,5 +450,164 @@ struct CameraPreview: UIViewRepresentable {
         view.focus = focus
         view.setShutter(shutter)
         view.setNeedsLayout()
+    }
+}
+
+// One outstanding sample request. No video buffers cross into the photo queue.
+private final class StageSampler: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "ArtHouseCapture.preview", qos: .utility)
+    private let context = CIContext(options: [.cacheIntermediates: false])
+    private var request: (id: UUID, angle: CGFloat, reply: CheckedContinuation<Data?, Never>)?
+
+    func sample(angle: CGFloat) async -> Data? {
+        await withCheckedContinuation { reply in
+            queue.async {
+                let id = UUID()
+                self.request?.reply.resume(returning: nil)
+                self.request = (id, angle, reply)
+                self.queue.asyncAfter(deadline: .now() + .milliseconds(180)) {
+                    guard self.request?.id == id else { return }
+                    self.request?.reply.resume(returning: nil)
+                    self.request = nil
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        queue.async {
+            self.request?.reply.resume(returning: nil)
+            self.request = nil
+        }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        guard let sample = request, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        request = nil
+        let jpeg = PreviewJPEG.encode(CIImage(cvPixelBuffer: buffer), angle: sample.angle, context: context)
+        sample.reply.resume(returning: jpeg)
+    }
+}
+
+enum PreviewJPEG {
+    static func encode(_ source: CIImage, angle: CGFloat, context: CIContext) -> Data? {
+        let orientation: CGImagePropertyOrientation
+        switch angle {
+        case 90: orientation = .right
+        case 180: orientation = .down
+        case 270: orientation = .left
+        default: orientation = .up
+        }
+        let upright = source.oriented(orientation)
+        let scale = min(1, 640 / upright.extent.width)
+        let image = upright.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        return context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(),
+            options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.5])
+    }
+}
+
+extension CameraCapture {
+    private func applyRemote(_ patch: CameraPatch, engine: StationEngine) async throws {
+        let type = patch.mode ?? kind
+        guard !engine.cameraBusy, ["baseball_card", "memorabilia"].contains(type),
+              engine.state?.itemType == nil || engine.state?.itemType == type,
+              engine.state?.id == sessionID else { throw StationError.conflict }
+        let base = type == kind ? profile : Framing.load(type)
+        let next = try patch.updated(base, kind: type, angle: angle, range: zoomRange)
+        let lock = patch.lock_focus_exposure ?? (type == kind && patch.action != "reset" && locked)
+        let orientation = angle
+        if type != kind || next.zoom != profile.zoom || patch.focus_point != nil ||
+            next.focus != profile.focus || lock != locked || controlIssue != nil {
+            kind = type
+            apply(next, lock: lock)
+            let token = adjustment
+            while adjusting && token == adjustment { try await Task.sleep(for: .milliseconds(10)) }
+            try Task.checkCancellation()
+            guard token == adjustment, controlIssue == nil, ready else { throw StationError.conflict }
+        } else {
+            // Guide edits must not restart autofocus or disturb a settled exposure.
+            profile = next
+        }
+        if patch.action == "save" {
+            guard !profile.overlap, orientation == angle else { throw StationError.conflict }
+            profile.calibratedAngle = orientation
+            profile.save(type)
+        }
+    }
+
+    func remote(address: String, engine: StationEngine) async {
+        guard let settings = try? IntakeSettings.load(address), !settings.token.isEmpty else { return }
+        let api = StationAPI(settings: settings)
+        var lease: String?, applied: String?, issue: String?
+        var frames = 0, bytes = 0, fps = 0.0, kbps = 0.0
+        var start = ProcessInfo.processInfo.systemUptime
+        defer { streaming = false; driver.endPreview() }
+        while !Task.isCancelled {
+            let cycle = ProcessInfo.processInfo.systemUptime
+            do {
+                var report: CameraReport?
+                if lease != nil, ready {
+                    let hardware = await driver.readControls()
+                    let p = profile
+                    report = CameraReport(mode: kind, zoom_factor: hardware.zoom, min_zoom: zoomRange.lowerBound,
+                        max_zoom: zoomRange.upperBound, safe_zoom: hardware.safe,
+                        lock_focus_exposure: hardware.locked, guide_rect: [p.left,p.top,p.right,p.bottom],
+                        inset: p.margin, exclusion_edge: p.edge, exclusion_width: p.exclusion,
+                        needs_calibration: p.calibratedAngle != angle, overlap: p.overlap, busy: engine.cameraBusy,
+                        preview_fps: fps, kbps: kbps, error: issue ?? controlIssue)
+                }
+                let response = try await api.report(report, lease: lease, applied: applied)
+                try Task.checkCancellation()
+                if response.enabled, let ticket = response.lease, ready {
+                    if ticket != lease {
+                        lease = ticket
+                        applied = nil
+                        issue = nil
+                        start = cycle
+                        frames = 0; bytes = 0; fps = 0; kbps = 0
+                        streaming = true
+                    }
+                    if let patch = response.desired_camera_state, let revision = response.calibration_revision,
+                       applied != revision {
+                        do {
+                            try await applyRemote(patch, engine: engine)
+                            issue = nil
+                        } catch { issue = "Camera busy or changed. Check framing and retry." }
+                        applied = revision
+                    }
+                    try Task.checkCancellation()
+                    if !engine.cameraBusy {
+                        guard await driver.enablePreview() else {
+                            issue = "Video preview unavailable. Still captures remain available."
+                            try await Task.sleep(for: .seconds(1))
+                            continue
+                        }
+                        if let jpeg = await driver.sampler.sample(angle: angle), !engine.cameraBusy {
+                            try Task.checkCancellation()
+                            try await api.streamFrame(jpeg, lease: ticket)
+                            frames += 1
+                            bytes += jpeg.count
+                        }
+                    }
+                    if cycle-start >= 2 {
+                        fps = Double(frames)/(cycle-start)
+                        kbps = Double(bytes)*0.008/(cycle-start)
+                        start = cycle; frames = 0; bytes = 0
+                    }
+                } else if lease != nil {
+                    streaming = false
+                    driver.endPreview()
+                    lease = nil
+                }
+            } catch {
+                if lease != nil { streaming = false; driver.endPreview(); lease = nil }
+                if let error = error as? StationError, error == .server(404) { return }
+            }
+            let thermal = ProcessInfo.processInfo.thermalState
+            let period = lease == nil ? 1.5 : thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.32 : 0.75
+            let elapsed = ProcessInfo.processInfo.systemUptime - cycle
+            try? await Task.sleep(for: .seconds(max(0.05, period - elapsed)))
+        }
     }
 }

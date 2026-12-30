@@ -344,6 +344,129 @@ def sku_info(candidate=None):
             "valid": number is not None}
 
 
+CAMERA = "/station/camera/"
+FRAME_LIMIT = 384 * 1024
+
+
+def valid_adjustment(key, value):
+    def number(n, lo, hi):
+        return type(n) in (int, float) and lo <= n <= hi
+    if key == "mode":
+        return isinstance(value, str) and value in SLOTS
+    if key == "zoom_factor":
+        return number(value, 0.1, 1000)
+    if key == "inset":
+        return number(value, 0, 0.1)
+    if key == "exclusion_width":
+        return number(value, 0, 0.85)
+    if key == "exclusion_edge":
+        return value in ("top", "right", "bottom", "left")
+    if key in ("focus_point", "guide_rect"):
+        if not isinstance(value, list) or not all(number(n, 0, 1) for n in value):
+            return False
+        if key == "focus_point":
+            return len(value) == 2
+        return len(value) == 4 and value[2]-value[0] >= .14999 and value[3]-value[1] >= .14999
+    if key == "lock_focus_exposure":
+        return type(value) is bool
+    return key == "action" and value in ("save", "reset")
+
+
+class CameraRelay:
+    """Volatile, single-controller lease. All calls run under STATION_LOCK."""
+    def __init__(self):
+        self.timer = None
+        self.clear()
+
+    def clear(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = self.frame = self.actual = self.desired = self.lease = None
+        self.deadline = self.frame_until = self.report_until = 0
+        self.revision = secrets.token_hex(12)
+
+    def expire(self):
+        with STATION_LOCK:
+            self.timer = None
+            self.check()
+            if self.lease:
+                self.schedule()
+
+    def schedule(self):
+        if not self.timer:
+            self.timer = threading.Timer(1, self.expire)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def check(self):
+        now = time.monotonic()
+        if self.lease and now >= self.deadline:
+            self.clear()
+        if now >= self.frame_until:
+            self.frame = None
+        if self.actual and now >= self.report_until:
+            self.actual = self.desired = self.frame = None
+            self.revision = secrets.token_hex(12)
+
+    def image(self, lease, data=None):
+        self.check()
+        if not self.lease or lease != self.lease:
+            raise IntakeError(409, "preview disabled")
+        if data is None:
+            if not self.frame:
+                raise IntakeError(404, "waiting for camera")
+            return self.frame
+        if not (data.startswith(b"\xff\xd8\xff") and b"\xff\xda" in data and data.endswith(b"\xff\xd9")):
+            raise IntakeError(400, "invalid preview JPEG")
+        self.frame = data
+        self.frame_until = time.monotonic() + 2
+        return {"ok": True}
+
+    def post(self, action, data, station):
+        self.check()
+        now = time.monotonic()
+        if action == "watch":
+            if data.get("enabled") is False:
+                if data.get("lease") == self.lease:
+                    self.clear()
+                return {"enabled": False}
+            if data.get("enabled") is not True or data.get("lease") != self.lease:
+                raise IntakeError(409, "preview lease changed or in use by another tab")
+            self.lease = self.lease or secrets.token_hex(12)
+            self.deadline = now + 4
+            self.schedule()
+        elif action == "report":
+            if not self.lease:
+                return {"enabled": False}
+            actual = data.get("actual_camera_state")
+            if data.get("lease") == self.lease and isinstance(actual, dict):
+                self.actual = actual
+                self.report_until = now + 3
+                if data.get("applied") == self.revision:
+                    self.desired = None
+        elif action == "adjust":
+            if not self.lease or not self.actual or data.get("lease") != self.lease:
+                raise IntakeError(409, "wait for camera preview")
+            if data.get("calibration_revision") != self.revision or self.desired:
+                raise IntakeError(409, "camera adjustment pending or stale")
+            patch = data.get("changes")
+            if not isinstance(patch, dict) or not patch or not all(
+                    valid_adjustment(k, v) for k, v in patch.items()):
+                raise IntakeError(400, "invalid camera adjustment")
+            current = station.current()
+            if current.get("pending_capture") or current.get("unconfirmed") or self.actual.get("busy"):
+                raise IntakeError(409, "wait for capture or calibration to finish")
+            if current.get("id") and current["item_type"] != patch.get("mode", self.actual.get("mode")):
+                raise IntakeError(409, "mode follows the active session")
+            self.desired = patch
+            self.revision = secrets.token_hex(12)
+        else:
+            raise IntakeError(404, "unknown camera route")
+        return {"enabled": True, "lease": self.lease, "calibration_revision": self.revision,
+                "desired_camera_state": self.desired, "actual_camera_state": self.actual,
+                "frame_ready": self.frame is not None}
+
+
 class Station:
     """One server process. Rebuild the index from committed manifests on first use.
 
@@ -353,6 +476,7 @@ class Station:
 
     def __init__(self):
         self.active = None
+        self.camera = CameraRelay()
         self.requests = {}
         self.heartbeat = None
         for d in INTAKE.glob("station-*"):
@@ -417,6 +541,7 @@ class Station:
                    "capture_seq": 0, "pending_capture": None, "upload_seq": 0,
                    "unconfirmed": None}
         m = create_session("desktop", kind, note, sku=sku, station=station)
+        self.camera.clear()
         self.index(m)
         return 201, self.state(m)
 
@@ -430,6 +555,7 @@ class Station:
                 complete_session(d, m, data.get("allow_missing"))
                 if self.active == sid:
                     self.active = None
+                    self.camera.clear()
                 return self.state(m)
             if sid != self.active or m["status"] != "capturing":
                 raise IntakeError(409, "session is no longer active")
@@ -497,6 +623,7 @@ class Station:
             write_manifest(d, m)
             if action == "abandon":
                 self.active = None
+                self.camera.clear()
             return self.state(m)
 
 
@@ -505,6 +632,8 @@ def endpoint(method):
     def handle(self):
         try:
             shell = self.command == "GET" and self.path == "/control"
+            if self.path.startswith(CAMERA) and self.path != CAMERA + "heartbeat" and not TOKEN:
+                raise IntakeError(403, "set INTAKE_TOKEN to enable remote camera")
             if not shell and TOKEN and self.headers.get("X-Intake-Token") != TOKEN:
                 raise IntakeError(401, "bad token")
             status, result = method(self)
@@ -524,6 +653,8 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 15
 
     def log_request(self, code="-", size="-"):
+        if self.path.startswith(CAMERA):
+            return
         if code == 200 and self.path in ("/station", "/station/camera/heartbeat"):
             return
         super().log_request(code, size)
@@ -567,6 +698,9 @@ class Handler(BaseHTTPRequestHandler):
 
     @endpoint
     def do_GET(self):
+        if self.path == CAMERA + "frame":
+            with STATION_LOCK:
+                return 200, self.station().camera.image(self.headers.get("X-Preview-Lease"))
         if self.path == "/control":
             return 200, Path(__file__).with_name("control.html").read_bytes()
         if self.path == "/station/next-sku":
@@ -617,6 +751,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/station/camera/heartbeat":
                     station.heartbeat = time.monotonic()
                     return 200, {"ok": True}
+                if self.path.startswith(CAMERA):
+                    return 200, station.camera.post(self.path[len(CAMERA):], payload, station)
                 if self.path == "/station/next-sku":
                     return 200, sku_info(payload.get("sku"))
                 if self.path == "/station/sessions":
@@ -647,6 +783,10 @@ class Handler(BaseHTTPRequestHandler):
 
     @endpoint
     def do_PUT(self):
+        if self.path == CAMERA + "frame":
+            data = self.read_body(FRAME_LIMIT)
+            with STATION_LOCK:
+                return 200, self.station().camera.image(self.headers.get("X-Preview-Lease"), data)
         match = PHOTO_ROUTE.fullmatch(self.path)
         if not match:
             raise IntakeError(404, "not found")

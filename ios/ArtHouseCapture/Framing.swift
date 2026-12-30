@@ -89,3 +89,46 @@ enum FramingError: LocalizedError {
     case crop
     var errorDescription: String? { "Crop failed. Original retained. Cancel the command or select another slot, then retake." }
 }
+
+// Desktop coordinates are fractions of the upright preview. The back camera's
+// point of interest stays in native landscape coordinates.
+struct CameraPatch: Codable, Equatable {
+    var mode: String?
+    var zoom_factor: CGFloat?
+    var guide_rect: [CGFloat]?
+    var inset: CGFloat?
+    var exclusion_edge: Framing.Edge?
+    var exclusion_width: CGFloat?
+    var focus_point: [CGFloat]?
+    var lock_focus_exposure: Bool?
+    var action: String?
+
+    static func sensorPoint(_ point: CGPoint, angle: CGFloat) -> CGPoint {
+        switch angle {
+        case 90: return CGPoint(x: point.y, y: 1-point.x)
+        case 180: return CGPoint(x: 1-point.x, y: 1-point.y)
+        case 270: return CGPoint(x: 1-point.y, y: point.x)
+        default: return point
+        }
+    }
+
+    func updated(_ current: Framing, kind: String, angle: CGFloat,
+                 range: ClosedRange<CGFloat>) throws -> Framing {
+        if action == "reset" { return .preset(kind) }
+        var p = current
+        if let zoom_factor { p.zoom = zoom_factor; p.zoom = p.zoom(in: range) }
+        if let guide_rect {
+            guard guide_rect.count == 4 else { throw StationError.invalid }
+            (p.left,p.top,p.right,p.bottom) = (guide_rect[0],guide_rect[1],guide_rect[2],guide_rect[3])
+        }
+        if let inset { p.margin = inset }
+        if let exclusion_edge { p.edge = exclusion_edge }
+        if let exclusion_width { p.exclusion = exclusion_width }
+        if let focus_point {
+            guard focus_point.count == 2 else { throw StationError.invalid }
+            p.focus = Self.sensorPoint(CGPoint(x: focus_point[0], y: focus_point[1]), angle: angle)
+        }
+        if p != current { p.calibratedAngle = nil }
+        return p.normalized
+    }
+}

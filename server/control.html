@@ -130,6 +130,15 @@ dialog::backdrop{background:#0009}
  .actions button{padding:6px;font-size:14px;gap:6px}
  .actions svg{width:17px}
 }
+#remote{margin-top:16px}
+#remoteGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(295px,36%);gap:20px}
+#mirror{width:100%;height:62vh;object-fit:contain;background:black;cursor:crosshair}
+#adjust{display:grid;gap:10px}
+#adjust label{display:flex;gap:10px;align-items:center}
+#adjust input[type=range]{flex:1;min-width:40px;padding:0;accent-color:var(--orange)}
+#adjust button{padding:0 10px}
+#remoteStatus{color:var(--orange)}
+@media(max-width:760px){#remoteGrid{grid-template-columns:1fr}#mirror{height:48vh}}
 </style>
 </head>
 <body>
@@ -141,6 +150,26 @@ dialog::backdrop{background:#0009}
     <button id="key"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-9m-4 4 3 3m-6 0 2 2"/></svg>Token</button>
   </div>
 </div></header>
+<section class="wrap panel" id="remote">
+  <div class="row"><button id="togglePreview">Show live camera</button><button class="primary" id="liveShot" hidden disabled>Capture</button><span class="sub" id="remoteStatus" role="status">Preview off</span></div>
+  <div id="remoteGrid" hidden>
+    <canvas id="mirror" width="640" height="480" aria-label="Live stage. Click to focus and expose."></canvas>
+    <fieldset id="adjust" disabled>
+      <div class="tools"><select id="profile" aria-label="Camera profile"><option value="baseball_card">Card</option><option value="memorabilia">Memorabilia</option></select>
+      <button id="focusLock">Lock focus &amp; exposure</button></div>
+      <div class="row"><strong id="actualZoom">Zoom</strong><small id="metrics"></small></div>
+      <label><button id="less">−</button><input id="zoom" type="range" aria-label="Zoom" step=".05"><button id="more">+</button></label>
+      <div class="tools"><button data-zoom="1">1×</button><button data-zoom="2">2×</button><button data-zoom="3">3×</button><button id="safeZoom">Max safe</button></div>
+      <small id="limits"></small>
+      <div id="edges"></div>
+      <label>Inset <input id="inset" type="range" min="0" max=".1" step=".001"></label>
+      <label>Exclude <select id="edge"><option>right</option><option>left</option><option>top</option><option>bottom</option></select>
+      <input id="width" aria-label="Exclusion width" type="range" min="0" max=".85" step=".005"></label>
+      <p class="sub">Click the image to focus and expose. Mint is the listing crop. Red marks the rig. Check the saved shot below.</p>
+      <div class="tools"><button id="saveProfile" class="primary">Save profile</button><button id="resetProfile">Reset</button></div>
+    </fieldset>
+  </div>
+</section>
 <main class="wrap">
   <aside class="panel">
     <div class="row"><h2 id="heading">New session</h2><span class="tag" id="tag">Idle</span></div>
@@ -244,7 +273,7 @@ async function request(path, data, photo=false) {
   const headers = {};
   const token = sessionStorage.getItem("intakeToken");
   if (token) headers["X-Intake-Token"] = token;
-  const options = {headers, cache:"no-store", redirect:"error", signal:AbortSignal.timeout(10000)};
+  const options = {headers, keepalive:path==="/station/camera/watch" && data?.enabled===false, cache:"no-store", redirect:"error", signal:AbortSignal.timeout(10000)};
   if (data !== undefined) {
     options.method = "POST";
     options.body = JSON.stringify(data);
@@ -252,6 +281,8 @@ async function request(path, data, photo=false) {
   }
   const response = await fetch(path, options);
   if (response.status === 401) throw new Error("Check the intake token and connect again.");
+  if (response.status === 404 && path === "/station/camera/watch")
+    throw new Error("Restart the Mac intake server to load live preview, then refresh this page.");
   if (response.status === 404 && path === "/station/next-sku") return null;
   if (!response.ok) throw new Error((await response.json()).error || "Request failed.");
   return photo ? response.blob() : response.json();
@@ -411,6 +442,9 @@ function render() {
   });
   $("captureLabel").textContent = waiting ? "Waiting" : saved.includes(slot) ? "Retake" : "Capture";
   $("capture").disabled = locked || !slot;
+  $("liveShot").hidden = !live || $("remoteGrid").hidden;
+  $("liveShot").textContent = slot ? $("captureLabel").textContent+" · "+title(slot) : "Complete";
+  $("liveShot").disabled = $("capture").disabled || !frame || awaiting || Object.keys(changes).length>0;
   $("tools").hidden = !live || !state.slot_info;
   $("add").disabled = locked;
   $("extraLabel").disabled = locked;
@@ -515,6 +549,7 @@ document.addEventListener("keydown", event => {
 });
 $("key").onclick = () => { $("access").showModal(); $("token").focus(); };
 function connect(value) {
+  stopPreview();
   revision++;
   if (value) sessionStorage.setItem("intakeToken", value);
   else sessionStorage.removeItem("intakeToken");
@@ -528,6 +563,136 @@ function connect(value) {
 $("access").onclose = () => { $("token").value = ""; };
 $("auth").onsubmit = event => { event.preventDefault(); connect($("token").value); };
 $("clear").onclick = () => connect("");
+const cameraPath = "/station/camera/";
+const canvas = $("mirror"), ctx = canvas.getContext("2d");
+let generation = 0, lease = null, actual = null, version = null, changes = {}, frame = null;
+let awaiting = false, savedStatus = "", streamTimer;
+const edges = ["Left","Top","Right","Bottom"].map(name => {
+  const label = document.createElement("label"), input = document.createElement("input");
+  input.type = "range"; input.min = 0; input.max = 1; input.step = .001;
+  label.append(name,input); $("edges").append(label);
+  input.oninput = () => {
+    const r = edges.map(el => +el.value);
+    if (r[2]-r[0] >= .15 && r[3]-r[1] >= .15) queueChange({guide_rect:r});
+  };
+  return input;
+});
+$("liveShot").onclick = () => $("capture").click();
+function queueChange(patch) {
+  if (!actual || $("adjust").disabled) return;
+  Object.assign(changes,patch);
+  $("liveShot").disabled=true;
+  savedStatus = "";
+}
+function setZoom(n) {
+  const value = Math.max(actual.min_zoom, Math.min(actual.max_zoom,n));
+  $("zoom").value = value;
+  queueChange({zoom_factor:value});
+}
+$("less").onclick = () => setZoom(+$("zoom").value - .1);
+$("more").onclick = () => setZoom(+$("zoom").value + .1);
+$("zoom").oninput = e => setZoom(+e.target.value);
+$("safeZoom").onclick = () => setZoom(actual.safe_zoom);
+document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => setZoom(+b.dataset.zoom));
+$("profile").onchange = e => queueChange({mode:e.target.value});
+$("focusLock").onclick = () => queueChange({lock_focus_exposure:!actual.lock_focus_exposure});
+$("inset").oninput = e => queueChange({inset:+e.target.value});
+$("width").oninput = e => queueChange({exclusion_width:+e.target.value});
+$("edge").onchange = e => queueChange({exclusion_edge:e.target.value});
+$("saveProfile").onclick = () => queueChange({action:"save"});
+$("resetProfile").onclick = () => queueChange({action:"reset"});
+canvas.onclick = e => {
+  if (!frame) return;
+  const b = canvas.getBoundingClientRect(), scale = Math.min(b.width/canvas.width,b.height/canvas.height);
+  const x = .5+(e.clientX-b.left-b.width/2)/(canvas.width*scale);
+  const y = .5+(e.clientY-b.top-b.height/2)/(canvas.height*scale);
+  if (Math.min(x,y)>=0 && Math.max(x,y)<=1) queueChange({focus_point:[x,y],lock_focus_exposure:false});
+};
+function drawCamera(a) {
+  if (!frame) { ctx.clearRect(0,0,canvas.width,canvas.height); return; }
+  const w = canvas.width = frame.width, h = canvas.height = frame.height;
+  ctx.drawImage(frame,0,0);
+  const [l,t,r,b] = a.guide_rect, dx = (r-l)*a.inset, dy = (b-t)*a.inset;
+  const crop = [(l+dx)*w,(t+dy)*h,(r-l-2*dx)*w,(b-t-2*dy)*h];
+  ctx.fillStyle = "#0008"; ctx.beginPath(); ctx.rect(0,0,w,h); ctx.rect(...crop); ctx.fill("evenodd");
+  const z = a.exclusion_width;
+  ctx.fillStyle = "#fa38386b";
+  ctx.fillRect(...({left:[0,0,z*w,h],right:[w*(1-z),0,z*w,h],top:[0,0,w,h*z],bottom:[0,h*(1-z),w,h*z]})[a.exclusion_edge]);
+  ctx.strokeStyle = "white"; ctx.setLineDash([5,4]); ctx.strokeRect(l*w,t*h,(r-l)*w,(b-t)*h);
+  ctx.setLineDash([]); ctx.lineWidth=2; ctx.strokeStyle=a.overlap?"red":"#55efc4"; ctx.strokeRect(...crop);
+  const [x,y,cw,ch] = crop;
+  ctx.lineWidth=1; ctx.strokeStyle="rgba(255,255,255,.44)";
+  ctx.beginPath();
+  ctx.moveTo(x,y+ch/2); ctx.lineTo(x+cw,y+ch/2);
+  ctx.moveTo(x+cw/2,y); ctx.lineTo(x+cw/2,y+ch);
+  ctx.stroke();
+}
+function displayCamera(a) {
+  $("actualZoom").textContent = a.zoom_factor.toFixed(2)+"×";
+  $("metrics").textContent = a.preview_fps.toFixed(1)+" fps · "+Math.round(a.kbps)+" kb/s";
+  $("focusLock").textContent = a.lock_focus_exposure ? "Unlock focus & exposure" : "Lock focus & exposure";
+  $("profile").disabled = !!state?.id;
+  $("saveProfile").textContent = "Save "+(a.mode==="baseball_card"?"Card":"Memorabilia")+" Profile";
+  $("saveProfile").disabled = a.overlap || awaiting || !frame;
+  $("limits").textContent = "Device range "+a.min_zoom+"–"+a.max_zoom.toFixed(1)+"× · Safe up to "+a.safe_zoom.toFixed(1)+"×";
+  document.querySelectorAll("[data-zoom]").forEach(b => {
+    b.disabled = +b.dataset.zoom<a.min_zoom || +b.dataset.zoom>a.max_zoom;
+    b.title = b.disabled ? "Outside this camera’s zoom range" : "";
+  });
+  if (awaiting || Object.keys(changes).length || document.querySelector("#adjust input:active")) return;
+  $("zoom").min=a.min_zoom; $("zoom").max=a.max_zoom; $("zoom").value=a.zoom_factor;
+  $("profile").value=a.mode; $("inset").value=a.inset; $("edge").value=a.exclusion_edge; $("width").value=a.exclusion_width;
+  edges.forEach((el,i)=>el.value=a.guide_rect[i]);
+}
+function stopPreview(reason="Preview off") {
+  generation++; clearTimeout(streamTimer);
+  if (lease) request(cameraPath+"watch",{enabled:false,lease}).catch(()=>{});
+  frame?.close(); frame=actual=lease=version=null; changes={}; awaiting=false; savedStatus="";
+  $("liveShot").hidden=true; drawCamera(null); $("remoteGrid").hidden=true; $("adjust").disabled=true;
+  $("togglePreview").textContent="Show live camera"; $("remoteStatus").textContent=reason;
+}
+async function stream(ticket) {
+  try {
+    const adjusting = lease && !awaiting && Object.keys(changes).length;
+    const patch = changes;
+    if (adjusting) changes={};
+    const result = adjusting ? await request(cameraPath+"adjust",{lease,calibration_revision:version,changes:patch})
+      : await request(cameraPath+"watch",{enabled:true,lease});
+    if (ticket!==generation) {
+      if (!adjusting && result.lease) request(cameraPath+"watch",{enabled:false,lease:result.lease}).catch(()=>{});
+      return;
+    }
+    lease=result.lease; version=result.calibration_revision; awaiting=!!result.desired_camera_state;
+    actual=result.actual_camera_state;
+    if (adjusting && patch.action==="save") savedStatus="Profile saved";
+    $("adjust").disabled=!actual || actual.busy || !!state?.pending_capture || !!state?.unconfirmed;
+    if (result.frame_ready && actual) {
+      const response=await fetch(cameraPath+"frame",{headers:{"X-Intake-Token":sessionStorage.getItem("intakeToken"),"X-Preview-Lease":lease},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(2000)});
+      const image=response.ok ? await createImageBitmap(await response.blob()) : null;
+      if (ticket!==generation) {image?.close();return;}
+      frame?.close(); frame=image;
+    } else { frame?.close(); frame=null; }
+    drawCamera(actual);
+    if (actual) displayCamera(actual);
+    $("liveShot").disabled = $("capture").disabled || !frame || awaiting ||
+      $("adjust").disabled || Object.keys(changes).length>0;
+    $("remoteStatus").textContent=actual?.error || (!actual ? "Waiting for updated phone" :
+      $("adjust").disabled ? "Camera busy" : awaiting ? "Applying…" : !frame ? "Waiting for image" :
+      actual.overlap ? "Retake · rig inside crop" : actual.needs_calibration ? "Check orientation and save calibration" : savedStatus || "Live");
+  } catch(error) {
+    if (ticket!==generation) return;
+    stopPreview(error.message); return;
+  }
+  streamTimer=setTimeout(()=>stream(ticket),300);
+}
+$("togglePreview").onclick=()=>{
+  if (!$("remoteGrid").hidden) return stopPreview();
+  if (!sessionStorage.getItem("intakeToken")) { $("key").click(); return; }
+  $("remoteGrid").hidden=false; $("remoteStatus").textContent="Connecting…"; $("togglePreview").textContent="Stop preview";
+  stream(++generation);
+};
+document.addEventListener("visibilitychange",()=>{if(document.hidden) stopPreview();});
+window.addEventListener("pagehide",()=>stopPreview());
 render();
 refresh();
 setInterval(refresh, 1000);

@@ -60,7 +60,11 @@ struct StationView: View {
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .task(id: active ? address : "") {
-            if active && !address.isEmpty { await engine.run(address: address) }
+            if active && !address.isEmpty {
+                async let preview: Void = camera.remote(address: address, engine: engine)
+                await engine.run(address: address)
+                _ = await preview
+            }
         }
     }
 
@@ -85,7 +89,7 @@ struct StationView: View {
                 Image(systemName: "viewfinder").frame(width: 44, height: 44)
             }.accessibilityLabel("Calibrate framing").disabled(busy || editing || engine.state?.pendingCapture != nil)
             let online = engine.connected && !engine.heartbeatFailed
-            Label(online ? "Connected" : address.isEmpty ? "Set up Mac" : "Offline",
+            Label(online ? (camera.streaming ? "Live on Mac" : "Connected") : address.isEmpty ? "Set up Mac" : "Offline",
                   systemImage: online ? "wifi" : "wifi.slash")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(online ? Color.mint : Color.secondary)
