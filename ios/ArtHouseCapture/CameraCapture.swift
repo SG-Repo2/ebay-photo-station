@@ -33,6 +33,7 @@ final class CameraCapture: ObservableObject, StationCamera {
         }
     }
     private var previewLease: String?
+    private var previewReason = "Normal"
     private var fps = 0.0, kbps = 0.0
     private var videoIssue: String?
     @Published private(set) var profile = Framing.load(.card)
@@ -51,7 +52,14 @@ final class CameraCapture: ObservableObject, StationCamera {
         let selected = state.framingProfile ?? state.itemType.map { FramingProfile.preferred(for: $0) } ?? kind
         guard sessionID != state.id || !stationMode || (state.id != nil && selected != kind) else { return }
         sessionID = state.id
-        loadMode(selected)
+        if let custom = state.custom,
+           let next = try? custom.patch.updated(Framing.load(selected), kind: selected, angle: angle, range: zoomRange) {
+            stationMode = true
+            kind = selected
+            apply(next, lock: custom.lockFocusExposure)
+        } else {
+            loadMode(selected)
+        }
     }
 
     func loadMode(_ type: FramingProfile) {
@@ -537,9 +545,12 @@ enum PreviewJPEG {
 extension CameraCapture {
     private func applyRemote(_ patch: CameraPatch, engine: StationEngine) async throws {
         let type = patch.framing_profile ?? patch.mode.map { FramingProfile.preferred(for: $0) } ?? kind
-        if patch.framing_profile == kind { return }
         guard !engine.cameraBusy,
               engine.state?.id == sessionID else { throw StationError.conflict }
+        if patch.framing_profile == kind && patch.guide_rect == nil {
+            loadMode(kind)
+            return
+        }
         let base = type == kind ? profile : Framing.load(type)
         let next = try patch.updated(base, kind: type, angle: angle, range: zoomRange)
         let lock = patch.lock_focus_exposure ?? (next.focus == profile.focus && patch.action != "reset" && locked)
@@ -569,21 +580,26 @@ extension CameraCapture {
     private func sendFrames(_ api: StationAPI, engine: StationEngine) async {
         var frames = 0, bytes = 0
         var start = ProcessInfo.processInfo.systemUptime
-        var slowUntil = 0.0
+        var slowUntil = 0.0, networkUntil = 0.0
         while !Task.isCancelled {
             let cycle = ProcessInfo.processInfo.systemUptime
-            let reduced = ProcessInfo.processInfo.thermalState != .nominal ||
-                ProcessInfo.processInfo.isLowPowerModeEnabled || cycle < slowUntil
+            let system = ProcessInfo.processInfo
+            previewReason = system.thermalState != .nominal ? "Phone thermal" :
+                system.isLowPowerModeEnabled ? "Low power" :
+                cycle < networkUntil ? "Slow upload" : cycle < slowUntil ? "Slow frame cycle" : "Normal"
+            let reduced = previewReason != "Normal"
             if let ticket = previewLease, ready, !engine.previewPaused {
                 if await driver.enablePreview() {
                     videoIssue = nil
                     if let (jpeg, sampled) = await driver.sampler.sample(angle: angle, reduced: reduced),
                        !engine.previewPaused, ticket == previewLease, !Task.isCancelled {
                         do {
+                            let sent = system.systemUptime
                             try await api.streamFrame(jpeg, lease: ticket, sampled: sampled)
+                            if system.systemUptime - sent > 0.15 { networkUntil = system.systemUptime + 4 }
                             frames += 1
                             bytes += jpeg.count
-                        } catch { slowUntil = cycle + 4 }
+                        } catch { networkUntil = system.systemUptime + 4 }
                     }
                 } else { videoIssue = "Video preview unavailable. Still captures remain available." }
             }
@@ -619,7 +635,7 @@ extension CameraCapture {
                         lock_focus_exposure: hardware.locked, guide_rect: [p.left,p.top,p.right,p.bottom],
                         inset: p.margin, exclusion_edge: p.edge, exclusion_width: p.exclusion,
                         needs_calibration: p.calibratedAngle != angle, overlap: p.overlap, busy: engine.cameraBusy,
-                        preview_fps: fps, kbps: kbps, error: issue ?? controlIssue ?? videoIssue)
+                        preview_fps: fps, kbps: kbps, preview_reason: previewReason, error: issue ?? controlIssue ?? videoIssue)
                 }
                 let response = try await api.report(report, lease: lease, applied: applied)
                 try Task.checkCancellation()

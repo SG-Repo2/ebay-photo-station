@@ -39,7 +39,7 @@ struct Framing: Codable, Equatable {
         switch kind {
         case .card: return Self(left: 0.16, right: 0.84, top: 0.14, bottom: 0.86, zoom: 1.5)
         case .portrait: return Self()
-        case .landscape: return Self(left: 0.10, right: 0.90, top: 0.28, bottom: 0.72)
+        case .landscape: return Self(left: 0.10, right: 0.90, top: 0.23, bottom: 0.67, edge: .bottom, exclusion: 0.30)
         }
     }
 

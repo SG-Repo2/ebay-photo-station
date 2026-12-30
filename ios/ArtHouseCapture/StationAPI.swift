@@ -57,12 +57,34 @@ struct StationState: Decodable, Equatable {
         let required: Bool
         let extra: Bool
     }
+    struct Custom: Decodable, Equatable {
+        let guideRect, focusPoint: [CGFloat]
+        let inset, zoomFactor, exclusionWidth: CGFloat
+        let exclusionEdge: Framing.Edge
+        let lockFocusExposure: Bool
+
+        var patch: CameraPatch {
+            CameraPatch(zoom_factor: zoomFactor, guide_rect: guideRect, inset: inset,
+                        exclusion_edge: exclusionEdge, exclusion_width: exclusionWidth,
+                        focus_point: focusPoint, lock_focus_exposure: lockFocusExposure)
+        }
+    }
+    var custom: Custom? = nil
+    var pictures: Bool? = nil
     var framingProfile: FramingProfile? = nil
     var slotInfo: [Slot]? = nil
     var skippedSlots: [String]? = nil
     var selected: Slot? { slotInfo?.first { $0.name == currentSlot } }
 
     private func validLayout(_ slots: [String], base: [String]) -> Bool {
+        if pictures == true {
+            guard !slots.isEmpty, let info = slotInfo, info.count == slots.count,
+                  (skippedSlots ?? []).isEmpty else { return false }
+            return info.enumerated().allSatisfy { i, slot in
+                slot.order == i && !slot.required && !slot.extra &&
+                slot.name == slots[i] && slot.name == "picture_\(i+1)"
+            }
+        }
         guard slots.starts(with: base), Set(slots).count == slots.count else { return false }
         guard let info = slotInfo else { return slots == base && (skippedSlots ?? []).isEmpty }
         guard info.map(\.name) == slots else { return false }
@@ -316,6 +338,7 @@ struct CameraReport: Encodable {
     let exclusion_width: CGFloat
     let needs_calibration, overlap, busy: Bool
     let preview_fps, kbps: Double
+    let preview_reason: String
     let error: String?
 }
 

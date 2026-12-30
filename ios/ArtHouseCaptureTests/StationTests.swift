@@ -413,6 +413,25 @@ extension StationTests {
 }
 
 extension StationTests {
+    func testPicturesAndRaisedLandscape() throws {
+        let body = #"""
+        {"status":"capturing","id":"station-fixture","sku":"AHA-0001","item_type":"memorabilia",
+         "camera_connected":true,"pictures":true,"slots":["picture_1"],"current_slot":"picture_1",
+         "slot_info":[{"name":"picture_1","order":0,"label":"Picture 1","required":false,"extra":false}],
+         "custom":{"zoom_factor":2,"guide_rect":[0.1,0.2,0.9,0.6],"inset":0.02,"exclusion_edge":"bottom",
+         "exclusion_width":0.3,"focus_point":[0.4,0.5],"lock_focus_exposure":false},
+         "uploaded_slots":[],"versions":{},"capture_seq":0,"upload_seq":0}
+        """#
+        let state = try StationState.decode(Data(body.utf8))
+        XCTAssertEqual(state.selected?.label, "Picture 1")
+        XCTAssertEqual(state.custom?.patch.zoom_factor, 2)
+        XCTAssertThrowsError(try StationState.decode(Data(body.replacingOccurrences(of: "picture_1", with: "picture_2").utf8)))
+        let preset = Framing.preset(.landscape)
+        XCTAssertEqual(preset.edge, .bottom)
+        XCTAssertLessThan(preset.bottom, 0.72)
+        XCTAssertLessThan(preset.crop.maxY, preset.excluded.minY)
+    }
+
     func testFlexibleStationStateAndSkippedSelection() throws {
         let names = ["front", "back", "corners", "serial", "detail", "detail_2", "page_2"]
         let info: [[String: Any]] = names.enumerated().map { i, name in

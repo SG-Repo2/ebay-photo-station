@@ -21,7 +21,7 @@ header{border-bottom:1px solid var(--line)}
 .wrap{width:min(1240px,94%);margin:auto}
 .bar,.row,.connections,h1,.signal{display:flex;align-items:center;gap:12px}
 .bar,.row{justify-content:space-between}
-.bar{min-height:80px}
+.bar{min-height:54px}
 h1{font-size:22px;letter-spacing:-.8px;line-height:1.1}
 h1 svg{width:36px;height:36px;color:var(--orange)}
 .connections{gap:24px;font-size:13px;color:var(--dim)}
@@ -43,13 +43,7 @@ form{display:grid;gap:22px}
 fieldset{border:none;padding:0;margin:0;min-width:0}
 legend,.label{display:block;font-size:14px;font-weight:550;padding:0;margin-bottom:9px}
 .label small{font-size:12px;font-weight:400;margin-left:5px}
-.types,.slots{display:grid;gap:10px;grid-template-columns:1fr 1fr}
-.types label{position:relative;border:1px solid #41454a;border-radius:10px;display:grid;justify-items:center;background:#222529;gap:10px;font-size:13px;font-weight:550;padding:20px 2px 14px}
-.types input{position:absolute;opacity:0}
-.types svg{width:36px;height:36px;stroke-width:1.4;color:#ced1d3}
-.types label:has(:checked){background:#ff794811;border-color:var(--orange);color:var(--orange)}
-.types input:checked+svg{color:inherit}
-.types label:has(:checked):after{content:"";position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--orange)}
+.slots{display:grid;gap:10px}
 input:not([type=radio]),textarea{border:1px solid #41454a;background:var(--field);border-radius:8px;width:100%;padding:12px}
 input::placeholder,textarea::placeholder{color:#909599}
 .tools{display:flex;flex-wrap:wrap;gap:10px}
@@ -134,9 +128,22 @@ dialog::backdrop{background:#0009}
 #remoteGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(295px,36%);gap:20px}
 #mirror{width:100%;height:62vh;object-fit:contain;background:black;cursor:crosshair}
 #adjust{display:grid;gap:10px;min-width:0}
-.profiles{display:grid;grid-template-columns:.7fr 1.3fr 1.3fr;gap:4px}
-.profiles button,#adjust .profiles button{font-size:12px;padding:7px 2px;line-height:1.35}
-.profiles button[aria-pressed=true]{background:#ff79481a;border-color:var(--orange);color:var(--orange)}
+#setupProfile{max-width:100%;min-height:44px}
+.connections{width:100%;flex-wrap:wrap}
+#key{margin-left:auto}
+#mirror,#cropCanvas{touch-action:none;display:block}
+#cropCanvas{width:100%;height:52vh;object-fit:contain;background:#0d0f10;cursor:move}
+#editor{width:min(860px,96vw)}
+#editor>*,#access>*,details>*{margin-bottom:12px}
+#editError,#warning{color:#ffab86}
+#adjust{align-content:start}
+#adjust input[type=checkbox]{width:auto;accent-color:var(--green)}
+.slots .name{overflow-wrap:anywhere}
+.slots button>span:last-child{min-width:0}
+.tools{align-items:center}
+summary{cursor:pointer}
+#managed{max-width:100%}
+body:has(#remoteGrid:not([hidden])) .stage{display:none}
 #metrics.stale{color:#ffab86}
 #focusLock[aria-pressed=true]{color:var(--green)}
 #adjust label{display:flex;gap:10px;align-items:center}
@@ -148,31 +155,33 @@ dialog::backdrop{background:#0009}
 </head>
 <body>
 <header><div class="wrap bar">
-  <h1><svg viewBox="0 0 36 36" aria-hidden="true"><g stroke-width="2.4"><circle cx="18" cy="18" r="15.5"/><path d="M4 12h17.5M16.2 2.6 25 18M30.5 8.8 21.5 24M32 24H14.5M19.8 33.4 11 18M5.5 27.2 14.5 12"/></g></svg>Art House Capture</h1>
   <div class="connections">
     <span class="signal" id="intake">Connecting</span>
     <span class="signal" id="camera">Camera offline</span>
-    <button id="key"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-9m-4 4 3 3m-6 0 2 2"/></svg>Token</button>
+    <small id="metrics"></small>
+    <button id="key">Settings</button>
   </div>
 </div></header>
 <section class="wrap panel" id="remote">
-  <div class="row"><button id="togglePreview">Show live camera</button><button class="primary" id="liveShot" hidden disabled>Capture</button><span class="sub" id="remoteStatus" role="status">Preview off</span></div>
+  <div class="tools"><select id="setupProfile" aria-label="Capture profile"></select><button id="togglePreview">Show live camera</button><button class="primary" id="liveShot" hidden disabled>Capture</button><span class="sub" id="remoteStatus" role="status">Preview off</span></div>
   <div id="remoteGrid" hidden>
     <canvas id="mirror" width="640" height="480" aria-label="Live stage. Click to focus and expose."></canvas>
     <fieldset id="adjust" disabled>
-      <div class="profiles" id="profile" role="group" aria-label="Camera profile"></div>
+      <strong>Drag the mint box or its edges</strong>
+      <label><input type="checkbox" id="aspect"> Lock aspect ratio</label>
+      <small id="warning"></small>
+      <small>Arrows nudge · Shift + arrows resize · +/− zoom · 1/2/3 profiles. Click to focus. Keep edges clear of red.</small>
       <div class="tools">
       <button id="focusLock">Lock focus &amp; exposure</button></div>
-      <div class="row"><strong id="actualZoom">Zoom</strong><small id="metrics"></small></div>
-      <label><button id="less">−</button><input id="zoom" type="range" aria-label="Zoom" step=".05"><button id="more">+</button></label>
+      <div class="row"><strong id="actualZoom">Zoom</strong></div>
+      <label><button id="less">−</button><input id="zoom" type="range" aria-label="Zoom" step=".01"><button id="more">+</button></label>
       <div class="tools"><button data-zoom="1">1×</button><button data-zoom="2">2×</button><button data-zoom="3">3×</button><button id="safeZoom">Max safe</button></div>
       <small id="limits"></small>
-      <div id="edges"></div>
+      <details><summary>Advanced framing</summary><div id="edges"></div>
       <label>Inset <input id="inset" type="range" min="0" max=".1" step=".001"></label>
       <label>Exclude <select id="edge"><option>right</option><option>left</option><option>top</option><option>bottom</option></select>
-      <input id="width" aria-label="Exclusion width" type="range" min="0" max=".85" step=".005"></label>
-      <p class="sub">Click the image to focus and expose. Mint is the listing crop. Red marks the rig. Check the saved shot below.</p>
-      <div class="tools"><button id="saveProfile" class="primary">Save profile</button><button id="resetProfile">Reset</button></div>
+      <input id="width" aria-label="Exclusion width" type="range" min="0" max=".85" step=".001"></label></details>
+      <div class="tools"><button id="saveAs" class="primary">Save As…</button><button id="saveProfile">Save</button><button id="resetProfile">Reset</button></div>
     </fieldset>
   </div>
 </section>
@@ -181,19 +190,6 @@ dialog::backdrop{background:#0009}
     <div class="row"><h2 id="heading">New session</h2><span class="tag" id="tag">Idle</span></div>
     <p id="message" role="status" hidden></p>
     <form id="newItem" autocomplete="off">
-      <fieldset><legend>Item type</legend>
-        <div class="types">
-          <label><input type="radio" name="kind" value="baseball_card" checked>
-            <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="14.5"/><path d="M6 10Q23 15 19 32M17 4Q13 21 30 26M8 14l2-4m2 7 3-4m0 8 4-3m-2 7 4-1M15 10h4m-4 6 4-2m-1 7 4-3m0 6 3-4m1 6 2-4"/></svg>
-            Baseball card</label>
-          <label><input type="radio" name="kind" value="memorabilia">
-            <svg viewBox="0 0 36 36"><g transform="rotate(-9 18 18)"><rect x="3" y="6" width="30" height="24" rx="2"/><path d="M3 11h30M3 25h30M9 6v5m6-5v5m6-5v5m6-5v5M9 25v5m6-5v5m6-5v5m6-5v5M18 11v14"/></g></svg>
-            Memorabilia</label>
-        </div>
-      </fieldset>
-      <fieldset><legend>Framing profile</legend>
-        <div class="profiles" id="setupProfile" role="group" aria-label="Session framing profile"></div>
-      </fieldset>
       <label><span class="label">SKU</span><input id="sku" required placeholder="AHA-0001" maxlength="48" aria-describedby="skuInfo skuWarning">
         <small id="skuInfo"></small><small id="skuWarning" role="alert"></small></label>
       <label><span class="label">Note <small>Optional</small></span><textarea id="note" rows="3" maxlength="2000" placeholder="Condition, edition, or details for Muse"></textarea></label>
@@ -210,7 +206,7 @@ dialog::backdrop{background:#0009}
   <section class="workspace" aria-label="Capture controls">
     <div class="stage">
       <img id="preview" alt="" hidden>
-      <div class="stageTop"><div><div class="small" id="stageLabel">First slot</div><h2 id="current">Front</h2></div><span id="count">0 / 4 saved</span></div>
+      <div class="stageTop"><div><div class="small" id="stageLabel">First picture</div><h2 id="current">Picture 1</h2></div><span id="count">0 saved</span></div>
       <svg class="art" viewBox="0 0 320 270" aria-hidden="true">
         <defs>
           <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0v5" stroke="#666c70" stroke-width="2"/></pattern>
@@ -255,18 +251,35 @@ dialog::backdrop{background:#0009}
 </main>
 <dialog id="access">
   <form id="auth" autocomplete="off">
-    <h2>Intake token</h2>
+    <div class="row"><h2>Settings</h2><button type="button" id="closeSettings">Done</button></div>
+    <small id="host"></small><strong>Intake token</strong>
     <p class="sub">Enter the token configured on the Mac. It stays in this tab until you clear it or close the tab.</p>
     <input id="token" type="password" aria-label="Intake token" autocomplete="off" placeholder="Optional on loopback">
     <div class="row"><button type="button" id="clear">Clear</button><button class="primary">Connect</button></div>
   </form>
+  <strong>Profiles on this browser</strong>
+  <div class="tools"><select id="managed" aria-label="Manage profile"></select>
+    <button id="rename">Rename</button><button id="remove">Delete</button>
+    <button id="defaults">Reset</button></div>
+  <small id="managementHint"></small>
+</dialog>
+<dialog id="editor">
+  <div class="row"><h2 id="editTitle"></h2><button id="closeEdit">Close</button></div>
+  <canvas id="cropCanvas" aria-label="Drag the box or its edges to crop"></canvas>
+  <div class="tools">
+    <select id="ratio" aria-label="Crop ratio"><option value="0">Free</option><option value="1">Square</option><option value="0.8">4 × 5</option><option value="1.25">5 × 4</option><option value="0.714285714">5 × 7</option><option value="1.4">7 × 5</option></select>
+    <button id="rotate">Rotate 90°</button><button id="resetCrop">Reset</button>
+    <button id="before">Before</button><button id="after">After</button><button id="copy">Copy previous</button>
+  </div>
+  <p id="editError" role="alert"></p>
+  <div class="tools"><button id="labelPicture">Rename picture</button><button id="retake">Select for retake</button><button id="all">Apply to all</button><button id="apply" class="primary">Apply crop</button></div>
+  <small>Drag to trim contact lines. Reset restores the phone listing. Full originals stay on the phone.</small>
 </dialog>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const form = $("newItem");
 const names = {baseball_card:"Baseball card", memorabilia:"Memorabilia"};
-const examples = {baseball_card:["front","back","corners","serial"], memorabilia:["front","back","detail","damage"]};
 const title = value => value[0].toUpperCase() + value.slice(1).replace("_"," ");
 let state = null, busy = false, online = false, polling = false, revision = 0;
 let createKey = null;
@@ -289,17 +302,17 @@ async function request(path, data, photo=false) {
     headers["Content-Type"] = "application/json";
   }
   const response = await fetch(path, options);
-  if (response.status === 401) throw new Error("Check the intake token and connect again.");
+  if (response.status === 401) throw Object.assign(Error("Connect in Settings."),{status:401});
   if (response.status === 404 && path === "/station/camera/watch")
-    throw new Error("Restart the Mac intake server to load live preview, then refresh this page.");
+    throw Object.assign(Error("Restart intake for live preview."),{status:404});
   if (response.status === 404 && path === "/station/next-sku") return null;
-  if (!response.ok) throw new Error((await response.json()).error || "Request failed.");
+  if (!response.ok) throw Object.assign(Error((await response.json()).error || "Request failed."),{status:response.status});
   return photo ? response.blob() : response.json();
 }
 
 function connectivity(ok, camera=false) {
   online = ok;
-  $("intake").textContent = ok ? "Intake online" : "Intake unavailable";
+  $("intake").textContent = ok ? "Intake online" : "Intake offline";
   $("intake").classList.toggle("on", ok);
   $("camera").textContent = camera ? "Camera online" : "Camera offline";
   $("camera").classList.toggle("on", camera);
@@ -309,7 +322,11 @@ function makeSlot(i) {
   const button = document.createElement("button");
   button.innerHTML = '<span class="num"></span><img hidden alt=""><span><span class="name"></span><small></small></span>';
   button.querySelector(".num").textContent = String(i+1).padStart(2,"0");
-  button.onclick = () => act("select-slot", {slot:button.dataset.slot});
+  button.onclick = () => {
+    const slot=button.dataset.slot;
+    if (state.edits && state.uploaded_slots.includes(slot)) openEditor(slot);
+    else act("select-slot",{slot});
+  };
   $("slots").append(button);
   return button;
 }
@@ -372,10 +389,10 @@ function checkSku(delay=0) {
 
 function render() {
   const live = Boolean(state?.id);
-  const kind = live ? state.item_type : form.elements.kind.value;
-  const slots = live ? state.slots : examples[kind];
+  const kind = live ? state.item_type : itemType();
+  const slots = live ? state.slots : ["picture_1"];
   const info = state?.slot_info || slots.map((name,i) => ({
-    name, label:title(name), required:live || kind === "memorabilia" || i < 2
+    name, label:title(name), required:live
   }));
   const skipped = state?.skipped_slots || [];
   const reviews = state?.framing_review || {};
@@ -395,7 +412,7 @@ function render() {
   $("heading").textContent = live ? "Session details" : "New session";
   $("tag").textContent = live ? "Active" : "Idle";
   $("tag").classList.toggle("active",live);
-  $("start").disabled = !online || busy || !skuReady;
+  updateCameraButtons();
   $("key").disabled = busy;
   $("abandon").disabled = busy || !online;
   if (live) {
@@ -403,15 +420,15 @@ function render() {
     $("itemKind").textContent = names[kind];
     $("noteRow").hidden = !state.note;
     $("itemNote").textContent = state.note;
-    for (const s of saved) thumbnail(state.id, s, state.versions[s]);
+    for (const s of saved) thumbnail(state.id, s, photoVersion(state,s));
   }
   $("help").textContent = live
     ? "Select a saved photo to retake it. Sending queues this item for Muse. Nothing is listed on eBay."
     : "Use the SKU on the item’s physical label. Keep one session per item.";
-  $("count").textContent = saved.length + " / " + slots.length + " saved";
-  $("current").textContent = slot ? title(slot) : "Required photos saved";
-  $("stageLabel").textContent = !live ? "First slot" : !slot ? "Ready to send" :
-    saved.includes(slot) && !state.unconfirmed ? "Retake" : "Current slot";
+  $("count").textContent = saved.length + " saved";
+  $("current").textContent = slot ? info.find(x=>x.name===slot)?.label || title(slot) : "Required photos saved";
+  $("stageLabel").textContent = !live ? "First picture" : !slot ? "Ready to send" :
+    saved.includes(slot) && !state.unconfirmed ? "Retake" : "Current picture";
   const url = thumbs.get(slot)?.url;
   $("preview").hidden = !url;
   if (url) {
@@ -444,17 +461,16 @@ function render() {
     if (src && img.src !== src) img.src = src;
     if (!src) img.removeAttribute("src");
     const status = button.querySelector("small");
-    status.textContent = uploaded ? "Saved" : skipped.includes(s) ? "Skipped" :
+    status.textContent = uploaded ? (state.edits?"Edit / retake":"Retake") : (!live || state.pictures) ? "Ready" : skipped.includes(s) ? "Skipped" :
       info[i].required ? "Required" : info[i].extra ? "Extra" : "Optional";
     if (flagged.includes(s)) status.textContent = reviews[s] === "retake" ? "Retake" : "Check crop";
     status.classList.toggle("saved",uploaded && !flagged.includes(s));
   });
-  $("captureLabel").textContent = waiting ? "Waiting" : saved.includes(slot) ? "Retake" : "Capture";
-  $("capture").disabled = locked || !slot;
-  $("liveShot").hidden = !live || $("remoteGrid").hidden;
-  $("liveShot").textContent = slot ? $("captureLabel").textContent+" · "+title(slot) : "Complete";
-  $("liveShot").disabled = $("capture").disabled || !frame || awaiting || Object.keys(changes).length>0;
+  $("captureLabel").textContent = waiting ? "Waiting" : saved.includes(slot) ? "Retake "+title(slot) : slot ? "Capture "+title(slot) : "Capture";
+  $("liveShot").textContent = $("captureLabel").textContent;
   $("tools").hidden = !live || !state.slot_info;
+  $("add").textContent = state?.pictures ? "Add Picture" : "Add Photo";
+  $("extraLabel").hidden = $("skip").hidden = !!state?.pictures;
   $("add").disabled = locked;
   $("extraLabel").disabled = locked;
   $("skip").disabled = locked || !slot || saved.includes(slot) || info.find(x => x.name === slot)?.required;
@@ -464,19 +480,35 @@ function render() {
   $("cancel").disabled = busy || !online;
 }
 
+// The page is served from disk even by an older running server. Avoid silently
+// starting a named-slot session when the operator asked for open pictures.
+function updateCameraButtons(){
+  const live=!!state?.id, waiting=!!(state?.pending_capture || state?.unconfirmed);
+  const preview=!$("remoteGrid").hidden;
+  $("start").disabled=!online || busy || !skuReady || !state?.supports_pictures || adjustingCamera();
+  $("capture").disabled=!online || busy || waiting || !state?.current_slot || adjustingCamera();
+  $("setupProfile").disabled=busy || waiting || (live && (!preview || !actual));
+  $("liveShot").hidden=!live || !preview;
+  $("liveShot").disabled=$("capture").disabled || !frame || stale() || !actual || $("adjust").disabled;
+}
 function apply(next) {
-  if (next.last_media_profile && !sessionStorage.getItem("mediaProfile")) {
-    sessionStorage.setItem("mediaProfile",next.last_media_profile);
+  if(next.status==="idle" && !next.supports_pictures)
+    message("Restart intake with the updated server and update the Station app before starting.",true);
+  if (next.id && next.id !== state?.id && next.framing_profile) {
+    const match=Object.keys(customs).find(k=>customs[k].base===next.framing_profile &&
+      JSON.stringify(customs[k].patch)===JSON.stringify(next.custom));
+    chooseSetup(match || next.framing_profile);
   }
   if (next.id && next.id === state?.id && next.upload_seq > state.upload_seq) {
     (frame ? canvas : $("preview")).animate([{opacity:.35},{opacity:1}],350);
   }
   if (next.id !== state?.id) {
+    if(editor.open && !writing) editor.close();
     releasePhotos();
-    if (state && !next.id) chooseSetup(defaultProfile());
+
     if (state && !$("remoteGrid").hidden) {
       stopPreview();
-      if (next.id) $("togglePreview").click();
+      if (next.id) setTimeout(()=>$("togglePreview").click(),0);
     }
   }
   if (!next.id && (!state || state.id || !online)) checkSku();
@@ -536,15 +568,11 @@ async function act(action, data) {
 }
 
 form.oninput = event => { createKey = null; if (event.target === $("sku")) checkSku(300); };
-form.onchange = event => {
-  if (event.target.name === "kind") selectProfile(defaultProfile(), true);
-  render();
-};
 form.onsubmit = event => {
   event.preventDefault();
   if ($("start").disabled) return;
   createKey ||= Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-  act("", {framing_profile:setupProfile, item_type:form.elements.kind.value, sku:$("sku").value.trim().toUpperCase(),
+  act("", {pictures:true, custom:customs[choice]?.patch, framing_profile:setupProfile, item_type:itemType(), sku:$("sku").value.trim().toUpperCase(),
            note:$("note").value, client_request_id:createKey});
 };
 $("capture").onclick = () => act("capture", {slot:state.current_slot});
@@ -553,8 +581,8 @@ $("abandon").onclick = () => {
   if (confirm("Abandon " + state.sku + "? Files will be kept and nothing sent to Muse.")) act("abandon", {confirm:true});
 };
 $("add").onclick = () => {
-  if (state.slots.length === 4 && !confirm("Extra photos need the flexible-slot phone update. Continue only with an updated phone.")) return;
-  act("add-slot", {label:$("extraLabel").value, expected_count:state.slots.length});
+  if (!state.pictures && state.slots.length === 4 && !confirm("Extra photos need the flexible-slot phone update. Continue only with an updated phone.")) return;
+  act("add-slot", {label:state.pictures?"picture":$("extraLabel").value, expected_count:state.slots.length});
 };
 $("skip").onclick = () => act("skip-slot", {slot:state.current_slot});
 $("finish").onclick = () => {
@@ -567,9 +595,9 @@ $("finish").onclick = () => {
 };
 document.addEventListener("keydown", event => {
   if (event.target.closest("input, textarea, select, [contenteditable], dialog") ||
-      event.altKey || event.ctrlKey || event.metaKey || $("access").open) return;
+      event.altKey || event.ctrlKey || event.metaKey || $("access").open || $("editor").open) return;
   if (/^[123]$/.test(event.key)) {
-    if (!event.repeat) selectProfile(Object.keys(profiles)[Number(event.key)-1], !state?.id);
+    if (!event.repeat && !$("setupProfile").disabled) selectProfile(Object.keys(profiles)[Number(event.key)-1]);
     return;
   }
   if (actual && !$("adjust").disabled) {
@@ -580,23 +608,24 @@ document.addEventListener("keydown", event => {
     }
     if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) {
       event.preventDefault();
-      const rect = edges.map(el => +el.value);
-      const axis = ["ArrowLeft","ArrowRight"].includes(event.key) ? 0 : 1;
-      const delta = ["ArrowLeft","ArrowUp"].includes(event.key) ? -.005 : .005;
-      rect[axis]+=delta; rect[axis+2]+=delta;
-      if (Math.min(...rect)>=0 && Math.max(...rect)<=1) {
-        edges.forEach((el,i)=>el.value=rect[i]);
-        queueChange({guide_rect:rect});
-      }
+      const dx=event.key==="ArrowLeft" ? -.001 : event.key==="ArrowRight" ? .001 : 0;
+      const dy=event.key==="ArrowUp" ? -.001 : event.key==="ArrowDown" ? .001 : 0;
+      const handle=event.shiftKey ? (dx?"e":"s") : selectedEdge;
+      updateGuide(transform(view().guide_rect,handle,dx,dy,$("aspect").checked));
       return;
     }
   }
   if (!["Space","Enter"].includes(event.code)) return;
-  if (event.target.closest("button") && !event.target.closest("#capture, #slots")) return;
+  if (event.target.closest("button") && !event.target.closest("#capture, #liveShot")) return;
   event.preventDefault();
   if (!event.repeat && !$("capture").disabled) $("capture").click();
 });
-$("key").onclick = () => { $("access").showModal(); $("token").focus(); };
+$("closeSettings").onclick=()=>$("access").close();
+$("key").onclick = () => {
+  $("host").textContent=location.origin+" · "+$("intake").textContent;
+  $("managed").value=choice;
+  manage();
+  $("access").showModal(); $("token").focus(); };
 function connect(value) {
   stopPreview();
   revision++;
@@ -618,53 +647,103 @@ let generation = 0, lease = null, actual = null, version = null, changes = {}, f
 let awaiting = false, savedStatus = "", streamTimer;
 const profiles = {card:"Card", memorabilia_portrait:"Memorabilia Portrait", memorabilia_landscape:"Memorabilia Landscape"};
 let setupProfile = "card", sampled = 0, received = 0, frameLoop = null;
-function defaultProfile() {
-  if (form.elements.kind.value === "baseball_card") return "card";
-  return sessionStorage.getItem("mediaProfile")==="memorabilia_landscape" ? "memorabilia_landscape" : "memorabilia_portrait";
-}
-function markProfile(id, name) {
-  for (const button of $(id).children) button.setAttribute("aria-pressed",button.value===name);
-}
-function chooseSetup(name) {
-  if (name !== setupProfile) createKey = null;
-  setupProfile = name;
-  markProfile("setupProfile", name);
-}
-function selectProfile(name, setup) {
-  if (setup) chooseSetup(name);
-  if (name !== "card") sessionStorage.setItem("mediaProfile", name);
-  if (!actual?.framing_profile || $("adjust").disabled || awaiting || Object.keys(changes).length) return;
-  if (!state?.id) chooseSetup(name);
-  if (actual.framing_profile !== name) {
-    queueChange({framing_profile:name});
-    $("adjust").disabled=true;
-    $("remoteStatus").textContent="Switching to "+profiles[name]+"…";
+// Browser preferences contain framing only. Credentials stay tab-scoped.
+const customs=JSON.parse(localStorage.getItem("captureProfiles") || "{}");
+let choice="card", pendingProfile=false;
+const itemType=()=>setupProfile==="card"?"baseball_card":"memorabilia";
+function profileList(){
+  for(const menu of [$("setupProfile"),$("managed")]){
+    menu.replaceChildren();
+    for(const [id,name] of Object.entries(profiles)) menu.add(new Option(name,id));
+    for(const [id,c] of Object.entries(customs)) menu.add(new Option(c.name,id));
   }
 }
-for (const id of ["setupProfile","profile"]) {
-  for (const [key,label] of Object.entries(profiles)) {
-    const button=document.createElement("button");
-    button.type="button"; button.value=key; button.textContent=label;
-    button.onclick=()=>selectProfile(key,id==="setupProfile");
-    $(id).append(button);
-  }
+function chooseSetup(id){
+  if(!profiles[id] && !customs[id]) id="card";
+  if(choice!==id) createKey=null;
+  choice=id;
+  setupProfile=customs[id]?.base || id;
+  $("setupProfile").value=id;
+  $("aspect").checked=!!customs[id]?.locked;
+  localStorage.setItem("captureChoice",id);
 }
-chooseSetup(defaultProfile());
+function selectProfile(id){
+  if(state?.id && (!actual || $("adjust").disabled || $("remoteGrid").hidden)){
+    $("setupProfile").value=choice;
+    $("remoteStatus").textContent="Open live camera to change framing";
+    return;
+  }
+  chooseSetup(id);
+  pendingProfile=!$("remoteGrid").hidden;
+  if(pendingProfile) $("adjust").disabled=true;
+  render();
+}
+$("setupProfile").onchange=e=>{ selectProfile(e.target.value); e.target.blur(); };
+function storeProfiles(){
+  localStorage.setItem("captureProfiles",JSON.stringify(customs));
+  profileList();
+}
+function manage(){
+  const id=$("managed").value, custom=customs[id];
+  $("rename").hidden=$("remove").hidden=!custom;
+  $("defaults").hidden=!!custom;
+  $("defaults").disabled=id!==choice || !actual || $("adjust").disabled || awaiting;
+  $("managementHint").textContent=custom ? profiles[custom.base]+" · "+custom.patch.zoom_factor.toFixed(2)+"×" :
+    "Select this profile in live view to reset. Save on phone to keep the reset.";
+}
+$("managed").onchange=manage;
+$("defaults").onclick=()=>{ $("access").close(); $("resetProfile").click(); };
+$("rename").onclick=()=>{
+  const id=$("managed").value, c=customs[id], name=prompt("Profile name",c.name)?.trim();
+  if(!name) return;
+  c.name=name;
+  storeProfiles(); $("setupProfile").value=choice; $("managed").value=id; manage();
+};
+$("remove").onclick=()=>{
+  const id=$("managed").value;
+  if(!confirm("Delete "+customs[id].name+" from this browser?")) return;
+  delete customs[id]; storeProfiles();
+  if(choice===id){chooseSetup(setupProfile); pendingProfile=!!actual;}
+  $("setupProfile").value=choice; $("managed").value=choice; manage();
+};
+function saveCustom(asNew){
+  const {guide_rect,inset,exclusion_edge,exclusion_width,zoom_factor,focus_point,lock_focus_exposure}=view();
+  const [l,t,r,b]=guide_rect, ratio=(r-l)*frame.width/((b-t)*frame.height);
+  const shape=Math.abs(ratio-1)<.04?"Square":ratio>1?"Landscape":"Portrait";
+  const subject=setupProfile==="card"?"Card":ratio>1?"Still":"Pressbook";
+  const suggestion=subject+" "+shape+" "+Number(zoom_factor.toFixed(2))+"×";
+  const name=asNew ? prompt("Save profile on this browser",suggestion)?.trim() : customs[choice].name;
+  if(!name) return;
+  const id=asNew?"custom-"+Date.now():choice;
+  customs[id]={name,base:setupProfile,locked:$("aspect").checked,
+    patch:{guide_rect,inset,exclusion_edge,exclusion_width,zoom_factor,focus_point,lock_focus_exposure}};
+  storeProfiles(); chooseSetup(id);
+  if(state?.id){pendingProfile=true; updateCameraButtons();}
+  savedStatus="Saved on this browser";
+}
+profileList();
+chooseSetup(localStorage.getItem("captureChoice") || "card");
 const edges = ["Left","Top","Right","Bottom"].map(name => {
   const label = document.createElement("label"), input = document.createElement("input");
   input.type = "range"; input.min = 0; input.max = 1; input.step = .001;
   label.append(name,input); $("edges").append(label);
   input.oninput = () => {
-    const r = edges.map(el => +el.value);
-    if (r[2]-r[0] >= .15 && r[3]-r[1] >= .15) queueChange({guide_rect:r});
+    const i=edges.indexOf(input);
+    selectedEdge="wnes"[i];
+    const delta=+input.value-view().guide_rect[i];
+    updateGuide(transform(view().guide_rect,selectedEdge,i%2?0:delta,i%2?delta:0,$("aspect").checked));
   };
   return input;
 });
 $("liveShot").onclick = () => $("capture").click();
 function queueChange(patch) {
-  if (!actual || $("adjust").disabled) return;
+  if (!actual || $("adjust").disabled || stale()) return;
   Object.assign(changes,patch);
-  $("liveShot").disabled=true;
+  lastInput=performance.now();
+  drawCamera(view());
+  if (patch.zoom_factor) $("actualZoom").textContent=patch.zoom_factor.toFixed(2)+"× requested";
+  updateCameraButtons();
+  $("saveAs").disabled=$("saveProfile").disabled=true;
   savedStatus = "";
 }
 function setZoom(n) {
@@ -682,15 +761,116 @@ $("focusLock").onclick = () => queueChange({lock_focus_exposure:!actual.lock_foc
 $("inset").oninput = e => queueChange({inset:+e.target.value});
 $("width").oninput = e => queueChange({exclusion_width:+e.target.value});
 $("edge").onchange = e => queueChange({exclusion_edge:e.target.value});
-$("saveProfile").onclick = () => queueChange({action:"save"});
-$("resetProfile").onclick = () => queueChange({action:"reset"});
-canvas.onclick = e => {
-  if (!frame) return;
-  const b = canvas.getBoundingClientRect(), scale = Math.min(b.width/canvas.width,b.height/canvas.height);
-  const x = .5+(e.clientX-b.left-b.width/2)/(canvas.width*scale);
-  const y = .5+(e.clientY-b.top-b.height/2)/(canvas.height*scale);
-  if (Math.min(x,y)>=0 && Math.max(x,y)<=1) queueChange({focus_point:[x,y],lock_focus_exposure:false});
-};
+$("saveAs").onclick=()=>saveCustom(true);
+$("saveProfile").onclick=()=>customs[choice]?saveCustom(false):queueChange({action:"save"});
+$("resetProfile").onclick=()=>customs[choice]?pendingProfile=true:queueChange({action:"reset"});
+let selectedEdge="", inFlight={}, lastInput=0;
+function view(){
+  if(!actual) return null;
+  const a={...actual,...inFlight,...changes};
+  const [l,t,r,b]=a.guide_rect, dx=(r-l)*a.inset, dy=(b-t)*a.inset;
+  a.overlap=a.exclusion_width>({left:l+dx,right:1-r+dx,top:t+dy,bottom:1-b+dy})[a.exclusion_edge];
+  $("warning").textContent=a.overlap?"Rig overlaps crop":Math.min(l,t,1-r,1-b)<.005?"At frame edge · check clipping":"";
+  return a;
+}
+function updateGuide(rect){
+  edges.forEach((el,i)=>el.value=rect[i]);
+  queueChange({guide_rect:rect});
+}
+const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+// Opposite edge stays fixed. A locked single-edge drag scales about the other axis midpoint.
+function transform([l,t,r,b],h,dx,dy,lock){
+  if(!h){
+    dx=clamp(dx,-l,1-r); dy=clamp(dy,-t,1-b);
+    return [l+dx,t+dy,r+dx,b+dy];
+  }
+  const sx=h.includes("w")?-1:h.includes("e")?1:0;
+  const sy=h.includes("n")?-1:h.includes("s")?1:0;
+  const w=r-l, height=b-t;
+  const maxW=sx<0?r:sx>0?1-l:Math.min(l+r,2-l-r);
+  const maxH=sy<0?b:sy>0?1-t:Math.min(t+b,2-t-b);
+  let dw=sx*dx, dh=sy*dy;
+  if(lock){
+    const scale=clamp(1+(Math.abs(dw/w)>Math.abs(dh/height)?dw/w:dh/height),
+      Math.max(.15/w,.15/height),Math.min(maxW/w,maxH/height));
+    dw=w*(scale-1); dh=height*(scale-1);
+  }else{
+    dw=clamp(dw,.15-w,maxW-w); dh=clamp(dh,.15-height,maxH-height);
+  }
+  return [l-dw*(1-sx)/2,t-dh*(1-sy)/2,r+dw*(1+sx)/2,b+dh*(1+sy)/2].map(v=>clamp(v,0,1));
+}
+function handles(c,[x,y,w,h]){
+  c.fillStyle="#55efc4";
+  const size=Math.max(6,c.canvas.width/90);
+  for(const i of [0,.5,1]) for(const j of [0,.5,1]){
+    if(i!==.5 || j!==.5) c.fillRect(x+i*w-size/2,y+j*h-size/2,size,size);
+  }
+}
+function draggable(el,getRect,change,locked,live){
+  let drag;
+  function point(e){
+    const b=el.getBoundingClientRect(), scale=Math.min(b.width/el.width,b.height/el.height);
+    const w=el.width*scale,h=el.height*scale;
+    return {x:.5+(e.clientX-b.left-b.width/2)/w,y:.5+(e.clientY-b.top-b.height/2)/h,w,h};
+  }
+  function hit(p,rect){
+    const [left,top,right,bottom]=rect, {x,y,w,h}=p;
+    const inset=live?view().inset:0, ix=(right-left)*inset, iy=(bottom-top)*inset;
+    const l=left+ix,t=top+iy,r=right-ix,b=bottom-iy;
+    const tx=11/w,ty=11/h;
+    if(x<l-tx||x>r+tx||y<t-ty||y>b+ty) return null;
+    return (Math.abs(y-t)<ty?"n":Math.abs(y-b)<ty?"s":"")+
+      (Math.abs(x-l)<tx?"w":Math.abs(x-r)<tx?"e":"");
+  }
+  function distance(p,edge){
+    return {left:p.x,right:1-p.x,top:p.y,bottom:1-p.y}[edge];
+  }
+  function exclusionHit(p){
+    const a=view(), edge=a.exclusion_edge;
+    const size=["left","right"].includes(edge)?p.w:p.h;
+    return Math.abs(distance(p,edge)-a.exclusion_width)*size<10 && edge;
+  }
+  el.onpointerdown=e=>{
+    const rect=getRect();
+    if(!rect || !e.isPrimary || e.button!==0) return;
+    const p=point(e), handle=hit(p,rect);
+    const band=live && handle===null && exclusionHit(p);
+    if(live) selectedEdge=handle || "";
+    drag={...p,rect,handle,band};
+    el.setPointerCapture(e.pointerId);
+    el.focus();
+  };
+  el.onpointermove=e=>{
+    if(!e.isPrimary) return;
+    const p=point(e);
+    if(!drag){
+      const rect=getRect(), h=rect && hit(p,rect);
+      const band=live && rect && h==null && exclusionHit(p);
+      el.style.cursor=band ? (["left","right"].includes(band)?"ew-resize":"ns-resize") :
+        h==null?"crosshair":h?h+"-resize":"move";
+      return;
+    }
+    if(live && (!actual || $("adjust").disabled)) return;
+    const dx=p.x-drag.x,dy=p.y-drag.y;
+    if(!drag.moved && Math.hypot(dx*p.w,dy*p.h)<2) return;
+    drag.moved=true;
+    if(drag.band){
+      $("width").value=clamp(distance(p,drag.band),0,.85);
+      queueChange({exclusion_width:+$("width").value});
+    }else if(drag.handle!==null){
+      const factor=live && drag.handle ? 1-view().inset : 1;
+      change(transform(drag.rect,drag.handle,dx/factor,dy/factor,locked()));
+    }
+  };
+  el.onpointerup=()=>{
+    if(live && drag && !drag.band && !drag.moved && !drag.handle && Math.min(drag.x,drag.y)>=0 && Math.max(drag.x,drag.y)<=1)
+      queueChange({focus_point:[drag.x,drag.y],lock_focus_exposure:false});
+    drag=null;
+  };
+  el.onlostpointercapture=el.onpointercancel=()=>drag=null;
+}
+canvas.tabIndex=0;
+draggable(canvas,()=>frame && !$("adjust").disabled && view()?.guide_rect,updateGuide,()=>$("aspect").checked,true);
 function drawCamera(a) {
   if (!frame || !a) { ctx.clearRect(0,0,canvas.width,canvas.height); return; }
   const {width:w,height:h}=frame;
@@ -705,6 +885,7 @@ function drawCamera(a) {
   ctx.fillRect(...({left:[0,0,z*w,h],right:[w*(1-z),0,z*w,h],top:[0,0,w,h*z],bottom:[0,h*(1-z),w,h*z]})[a.exclusion_edge]);
   ctx.strokeStyle = "white"; ctx.setLineDash([5,4]); ctx.strokeRect(l*w,t*h,(r-l)*w,(b-t)*h);
   ctx.setLineDash([]); ctx.lineWidth=2; ctx.strokeStyle=a.overlap?"red":"#55efc4"; ctx.strokeRect(...crop);
+  handles(ctx,crop);
   const [x,y,cw,ch] = crop;
   ctx.lineWidth=1; ctx.strokeStyle="rgba(255,255,255,.44)";
   ctx.beginPath();
@@ -719,20 +900,19 @@ function drawCamera(a) {
 }
 function displayMetrics(a) {
   const age=Date.now()-sampled;
-  const stale=received && (Date.now()-received>2000 || age>2000);
-  $("metrics").classList.toggle("stale",!!stale);
-  $("metrics").textContent = a.preview_fps.toFixed(1)+" fps · "+Math.round(a.kbps)+" kb/s · "+
-    (!received ? "Waiting" : stale ? "Stale >2s" : age<0 ? "Check clocks" : age+" ms");
+  const isStale=stale();
+  $("metrics").classList.toggle("stale",isStale);
+  $("metrics").textContent = a.preview_fps.toFixed(1)+" fps phone · "+(isStale?0:browserFps).toFixed(1)+" browser · "+
+    Math.round(a.kbps)+" kb/s · "+(a.preview_reason || "Rate unknown")+" · "+
+    (!received ? "Waiting" : isStale ? "Stale · "+(Math.max(age,Date.now()-received)/1000).toFixed(1)+" s" : age<0 ? "Check clocks" : age+" ms");
 }
 function displayCamera(a) {
-  $("actualZoom").textContent = a.zoom_factor.toFixed(2)+"× / max safe "+a.safe_zoom.toFixed(1)+"×";
+  $("actualZoom").textContent = (changes.zoom_factor ?? inFlight.zoom_factor ?? a.zoom_factor).toFixed(2)+"× / max safe "+a.safe_zoom.toFixed(1)+"×";
   displayMetrics(a);
   $("focusLock").setAttribute("aria-pressed",a.lock_focus_exposure);
   $("focusLock").textContent = a.lock_focus_exposure ? "Locked · Unlock focus & exposure" : "Lock focus & exposure";
-  markProfile("profile", a.framing_profile);
-  for (const button of $("profile").children) button.disabled=!a.framing_profile || awaiting;
-  $("saveProfile").textContent = "Save "+(profiles[a.framing_profile] || "profile");
-  $("saveProfile").disabled = a.overlap || awaiting || !frame;
+  $("saveProfile").textContent = customs[choice] ? "Update profile" : "Save on phone";
+  $("saveProfile").disabled = $("saveAs").disabled = a.overlap || a.busy || awaiting || !frame || !!Object.keys(changes).length;
   $("limits").textContent = (profiles[a.framing_profile] || "Update phone for profiles")+" · "+
     (a.overlap ? "Retake" : a.needs_calibration ? "Uncalibrated" : "Check crop");
   document.querySelectorAll("[data-zoom]").forEach(b => {
@@ -744,77 +924,231 @@ function displayCamera(a) {
   $("inset").value=a.inset; $("edge").value=a.exclusion_edge; $("width").value=a.exclusion_width;
   edges.forEach((el,i)=>el.value=a.guide_rect[i]);
 }
-async function receiveFrames(ticket) {
-  let after="0";
-  while (ticket===generation) {
-    try {
+let browserFps=0, browserCount=0, browserStart=0, retry=0;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function stale(){return !!received && (Date.now()-received>2000 || Date.now()-sampled>2000);}
+async function receiveFrames(ticket){
+  let after="0", delay=100;
+  while(ticket===generation){
+    if(!lease){await sleep(150); continue;}
+    try{
       const headers={"X-Intake-Token":sessionStorage.getItem("intakeToken"),"X-Preview-Lease":lease,"X-After-Frame":after};
       const response=await fetch(cameraPath+"frame",{headers,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(2000)});
-      if (ticket!==generation) return;
-      if (response.status===204) continue;
-      if (!response.ok) {
-        await new Promise(resolve=>setTimeout(resolve,200));
-        continue;
-      }
+      if(ticket!==generation) return;
+      if(response.status===204) continue;
+      if(!response.ok) throw Error();
       const image=await createImageBitmap(await response.blob());
-      if (ticket!==generation) { image.close(); return; }
+      if(ticket!==generation || headers["X-Preview-Lease"]!==lease){image.close();continue;}
       after=response.headers.get("X-Frame-ID");
-      received=Date.now();
+      received=Date.now(); delay=100;
       sampled=Number(response.headers.get("X-Sampled-Ms")) || received;
+      browserCount++;
+      if(received-browserStart>=2000){
+        browserFps=1000*browserCount/(received-browserStart); browserCount=0; browserStart=received;
+      }
       frame?.close(); frame=image;
-      if (actual) { drawCamera(actual); displayMetrics(actual); }
-      if (!after) await new Promise(resolve=>setTimeout(resolve,300));
-    } catch {
-      await new Promise(resolve=>setTimeout(resolve,200));
+      if(actual){drawCamera(view()); displayMetrics(actual);}
+      if(!after) await sleep(300);
+    }catch{
+      await sleep(delay); delay=Math.min(1200,delay*2);
     }
   }
 }
-function stopPreview(reason="Preview off") {
-  generation++; clearTimeout(streamTimer); frameLoop=null; sampled=received=0; $("metrics").textContent="";
-  if (lease) request(cameraPath+"watch",{enabled:false,lease}).catch(()=>{});
-  frame?.close(); frame=actual=lease=version=null; changes={}; awaiting=false; savedStatus="";
+function stopPreview(reason="Preview off"){
+  generation++; clearTimeout(streamTimer); frameLoop=null; sampled=received=retry=0; $("metrics").textContent="";
+  if(lease) request(cameraPath+"watch",{enabled:false,lease}).catch(()=>{});
+  frame?.close(); frame=actual=lease=version=null; changes={}; inFlight={}; awaiting=false; savedStatus="";
+  pendingProfile=false;
   $("liveShot").hidden=true; drawCamera(null); $("remoteGrid").hidden=true; $("adjust").disabled=true;
   $("togglePreview").textContent="Show live camera"; $("remoteStatus").textContent=reason;
+  render();
 }
-async function stream(ticket) {
-  try {
-    const adjusting = lease && actual && !actual.busy && !awaiting && Object.keys(changes).length;
-    const patch = changes;
-    if (adjusting) changes={};
-    const result = adjusting ? await request(cameraPath+"adjust",{lease,calibration_revision:version,changes:patch})
+function adjustingCamera(){
+  return !$("remoteGrid").hidden && (pendingProfile || awaiting || Object.keys(changes).length || actual?.busy);
+}
+async function stream(ticket){
+  const ready=lease && actual && !actual.busy && !awaiting && !state?.pending_capture && !state?.unconfirmed;
+  const switching=ready && pendingProfile;
+  const adjusting=ready && (switching || (Object.keys(changes).length && performance.now()-lastInput>=95));
+  if(adjusting){
+    inFlight=switching ? {framing_profile:setupProfile,...customs[choice]?.patch} : changes;
+    changes={}; awaiting=true;
+    if(switching){pendingProfile=false; selectedEdge=""; $("adjust").disabled=true;}
+  }
+  try{
+    const result=adjusting ? await request(cameraPath+"adjust",{lease,calibration_revision:version,changes:inFlight})
       : await request(cameraPath+"watch",{enabled:true,lease});
-    if (ticket!==generation) {
-      if (!adjusting && result.lease) request(cameraPath+"watch",{enabled:false,lease:result.lease}).catch(()=>{});
+    if(ticket!==generation){
+      if(!adjusting && result.lease) request(cameraPath+"watch",{enabled:false,lease:result.lease}).catch(()=>{});
       return;
     }
-    lease=result.lease; version=result.calibration_revision; awaiting=!!result.desired_camera_state;
-    actual=result.actual_camera_state;
-    if (adjusting && patch.action==="save") savedStatus="Profile saved";
-    $("adjust").disabled=!!changes.framing_profile || !actual || !!result.desired_camera_state?.framing_profile || actual.busy || !!state?.pending_capture || !!state?.unconfirmed;
-    if (!frameLoop) frameLoop=receiveFrames(ticket);
-    if (!actual || (received && Date.now()-received>2000)) {
-      frame?.close(); frame=null;
-      if (received) $("metrics").textContent="Stale >2s";
+    retry=0; lease=result.lease;
+    if(version && !adjusting && version!==result.calibration_revision){
+      changes={}; inFlight={}; savedStatus="Camera changed · check framing";
     }
-    drawCamera(actual);
-    if (actual) displayCamera(actual);
-    $("liveShot").disabled = $("capture").disabled || !frame || awaiting ||
-      $("adjust").disabled || Object.keys(changes).length>0;
-    $("remoteStatus").textContent=actual?.error || (!actual ? "Waiting for updated phone" :
-      $("adjust").disabled ? "Camera busy" : awaiting ? "Applying…" : !frame ? "Waiting for image" :
-      actual.overlap ? "Retake · rig inside crop" : actual.needs_calibration ? "Check orientation and save calibration" : savedStatus || "Live");
-  } catch(error) {
-    if (ticket!==generation) return;
-    stopPreview(error.message); return;
+    version=result.calibration_revision; awaiting=!!result.desired_camera_state;
+    actual=result.actual_camera_state;
+    if(!awaiting){
+      if(inFlight.action==="save" && actual && !actual.error) savedStatus="Profile saved";
+      inFlight={};
+    }
+    $("adjust").disabled=pendingProfile || !actual || !!inFlight.framing_profile ||
+      !!state?.pending_capture || !!state?.unconfirmed || stale();
+    if(!frameLoop) frameLoop=receiveFrames(ticket);
+    if(actual){
+      drawCamera(view()); displayCamera(actual);
+    }
+    $("remoteStatus").textContent=actual?.error || (!actual?"Waiting for camera":
+      pendingProfile || awaiting?"Applying…":!frame?"Waiting for image":actual.busy?"Camera busy":
+      actual.overlap?"Rig inside crop":actual.needs_calibration?"Uncalibrated · check crop":savedStatus || "Live");
+  }catch(error){
+    if(ticket!==generation) return;
+    if([401,403,404].includes(error.status)) return stopPreview(error.message);
+    if(adjusting){
+      if(error.status===400){
+        changes={}; savedStatus="Adjustment rejected · check framing";
+      }else if(switching) pendingProfile=true;
+      else if(!inFlight.action) changes={...inFlight,...changes};
+      awaiting=false; inFlight={};
+    }else if(error.status===409){
+      lease=version=actual=null; changes={}; inFlight={}; awaiting=false;
+    }
+    $("adjust").disabled=true;
+    $("remoteStatus").textContent="Reconnecting · "+error.message;
+    retry=Math.min(2000,retry?retry*2:250);
   }
-  streamTimer=setTimeout(()=>stream(ticket),130);
+  updateCameraButtons();
+  streamTimer=setTimeout(()=>stream(ticket),retry || 130);
 }
+setInterval(()=>{
+  if($("remoteGrid").hidden) return;
+  if(actual) displayMetrics(actual);
+  else if(stale()) $("metrics").textContent="Stale · "+Math.round((Date.now()-received)/1000)+" s";
+  $("metrics").classList.toggle("stale",stale());
+  if(stale()) $("liveShot").disabled=$("adjust").disabled=true;
+},300);
 $("togglePreview").onclick=()=>{
   if (!$("remoteGrid").hidden) return stopPreview();
   if (!sessionStorage.getItem("intakeToken")) { $("key").click(); return; }
   $("remoteGrid").hidden=false; $("remoteStatus").textContent="Connecting…"; $("togglePreview").textContent="Stop preview";
+  pendingProfile=!state?.id;
+  browserStart=Date.now(); browserCount=browserFps=0;
+  updateCameraButtons();
   stream(++generation);
 };
+const cropCanvas=$("cropCanvas"), editor=$("editor");
+const photoVersion=(s,k)=>s.versions[k]+"-"+(s.edits?.[k]?.version || 0);
+const listing=(s,k)=>"/station/sessions/"+s.id+"/listing/"+k;
+const full=()=>({rect:[0,0,1,1],rotation:0});
+let edit=null, writing=false;
+function paint(image,recipe,target,mode){
+  const angle=mode==="before"?0:recipe.rotation;
+  const [l,t,r,b]=mode==="after"?recipe.rect:[0,0,1,1];
+  const w=angle%180?image.height:image.width,h=angle%180?image.width:image.height;
+  const scale=target===cropCanvas?Math.min(1,1400/Math.max(w,h)):1;
+  target.width=Math.round((r-l)*w*scale); target.height=Math.round((b-t)*h*scale);
+  const c=target.getContext("2d");
+  c.save(); c.scale(scale,scale); c.translate((.5-l)*w,(.5-t)*h);
+  c.rotate(angle*Math.PI/180); c.drawImage(image,-image.width/2,-image.height/2); c.restore();
+  if(mode==="edit"){
+    const [x,y,u,v]=recipe.rect;
+    const rect=[x*target.width,y*target.height,(u-x)*target.width,(v-y)*target.height];
+    c.fillStyle="#0009"; c.beginPath(); c.rect(0,0,target.width,target.height); c.rect(...rect); c.fill("evenodd");
+    c.strokeStyle="#55efc4"; c.lineWidth=3; c.strokeRect(...rect); handles(c,rect);
+  }
+}
+function showCrop(mode="edit"){
+  edit.mode=mode;
+  paint(edit.image,edit.recipe,cropCanvas,mode);
+  $("before").textContent=mode==="before"?"Edit":"Before";
+  $("after").textContent=mode==="after"?"Edit":"After";
+}
+draggable(cropCanvas,()=>!writing && edit?.mode==="edit" && edit.recipe.rect,
+  rect=>{edit.recipe.rect=rect;showCrop();},()=>!!+$("ratio").value,false);
+async function openEditor(slot){
+  const s=state, version=photoVersion(s,slot);
+  try{
+    const image=await createImageBitmap(await request(listing(s,slot),undefined,true));
+    if(editor.open || state?.id!==s.id || photoVersion(state,slot)!==version){image.close();return;}
+    const previous=s.uploaded_slots[s.uploaded_slots.indexOf(slot)-1];
+    edit={s,slot,image,previous,recipe:s.edits?.[slot]?.crop || full()};
+    edit.recipe={...edit.recipe};
+    $("editTitle").textContent=s.slot_info?.find(x=>x.name===slot)?.label || title(slot);
+    $("labelPicture").hidden=!s.pictures;
+    $("editError").textContent="";
+    $("copy").disabled=!s.edits?.[previous];
+    $("ratio").value="0";
+    showCrop(); editor.showModal();
+  }catch(error){message(error.message,true);}
+}
+editor.oncancel=e=>{if(writing)e.preventDefault();};
+editor.onclose=()=>{edit?.image.close();edit=null;};
+$("closeEdit").onclick=()=>editor.close();
+$("labelPicture").onclick=()=>{
+  if(state?.id!==edit.s.id) return editor.close();
+  const label=prompt("Picture label (blank restores number)",$("editTitle").textContent);
+  if(label===null) return;
+  act("label",{slot:edit.slot,label,version:edit.s.versions[edit.slot]});
+  editor.close();
+};
+$("retake").onclick=()=>{
+  if(state?.id!==edit.s.id) return editor.close();
+  act("select-slot",{slot:edit.slot});editor.close();
+};
+$("resetCrop").onclick=()=>{edit.recipe=full();$("ratio").value="0";showCrop();};
+$("copy").onclick=()=>{edit.recipe={...edit.s.edits[edit.previous].crop};$("ratio").value="0";showCrop();};
+for(const mode of ["before","after"]) $(mode).onclick=()=>showCrop(edit.mode===mode?"edit":mode);
+$("rotate").onclick=()=>{
+  const [l,t,r,b]=edit.recipe.rect;
+  edit.recipe={rect:[1-b,l,1-t,r],rotation:(edit.recipe.rotation+90)%360};
+  $("ratio").value="0"; showCrop();
+};
+$("ratio").onchange=()=>{
+  const ratio=+$("ratio").value;
+  showCrop();
+  if(!ratio) return;
+  const normalized=ratio*cropCanvas.height/cropCanvas.width;
+  const w=Math.min(1,normalized),h=Math.min(1,1/normalized);
+  edit.recipe.rect=[(1-w)/2,(1-h)/2,(1+w)/2,(1+h)/2]; showCrop();
+};
+async function saveCrop(all){
+  if(writing) return;
+  const {s,slot,recipe}=edit, targets=all?s.uploaded_slots:[slot];
+  if(all && !confirm("Apply this rotation and crop to "+targets.length+" saved pictures?")) return;
+  writing=true; $("editError").textContent="";
+  editor.querySelectorAll("button,select").forEach(el=>el.disabled=true);
+  let count=0;
+  try{
+    for(const key of targets){
+      const reset=recipe.rotation===0 && recipe.rect.join()==="0,0,1,1";
+      let blob;
+      if(reset) blob=await request(listing(s,key),undefined,true);
+      else{
+        const image=key===slot?edit.image:await createImageBitmap(await request(listing(s,key),undefined,true));
+        const output=document.createElement("canvas");
+        try{paint(image,recipe,output,"after");}finally{if(image!==edit.image) image.close();}
+        blob=await new Promise(resolve=>output.toBlob(resolve,"image/jpeg",.96));
+        if(!blob) throw Error("Could not encode image");
+      }
+      const headers={"Content-Type":"image/jpeg","If-Match":'"'+photoVersion(s,key)+'"',"X-Crop":JSON.stringify(recipe)};
+      const token=sessionStorage.getItem("intakeToken");
+      if(token) headers["X-Intake-Token"]=token;
+      const res=await fetch(listing(s,key),{method:"PUT",headers,body:blob,redirect:"error",signal:AbortSignal.timeout(30000)});
+      if(!res.ok) throw Error((await res.json()).error);
+      count++;
+    }
+    editor.close();
+  }catch(error){$("editError").textContent=count+" saved. "+error.message+" · Reopen to refresh.";}
+  finally{
+    writing=false;
+    editor.querySelectorAll("button,select").forEach(el=>el.disabled=false);
+    $("copy").disabled=!s.edits?.[edit?.previous];
+    refresh();
+  }
+}
+$("apply").onclick=()=>saveCrop(false);
+$("all").onclick=()=>saveCrop(true);
+
 document.addEventListener("visibilitychange",()=>{if(document.hidden) stopPreview();});
 window.addEventListener("pagehide",()=>stopPreview());
 render();

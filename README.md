@@ -23,22 +23,20 @@ the real local intake directory. For disposable testing use the isolated suite
 below. Stop the server with Ctrl-C. Refreshing the page or restarting the
 server resumes the current station session.
 
-1. If authentication is configured, select **Token** and enter the intake
+1. If authentication is configured, select **Settings** and enter the intake
    token. Select **Clear** to forget it. The page uses tab-scoped
    `sessionStorage` and sends the token as a header, never in a URL.
-2. Choose Baseball card or Memorabilia, enter the physical label's sequential
+2. Choose a capture profile, enter the physical label's sequential
    `AHA-####` SKU and an optional note, then select **Start session**.
-3. The Mac shows the current slot. **Capture** or **Space** queues a request.
-   With no station client connected it will stay pending. Use **Cancel pending
-   capture** to withdraw it. A camera heartbeat indicates recent contact,
-   not a successful shot or Bluetooth pairing.
-4. A camera upload and confirmation advance to the first missing slot. Select
-   an uploaded thumbnail to review and retake it. These are saved JPEGs,
-   not a live stream. Keep originals until the Mac confirms completion.
-5. **Send to Muse** requires all four photos unless you explicitly confirm
-   the listed omissions. At least one photo is required. The Mac sets
-   `awaiting_muse`. Drafting and publishing are not implemented. Nothing
-   posts to eBay without Sean's explicit approval for that item.
+3. Press the paired shutter, **Capture Picture 1** or Space. Desktop requests
+   stay pending until a phone responds or you cancel. A heartbeat only shows
+   recent contact. Update both the Station app and server before new captures.
+4. Confirmation selects the first empty picture or creates the next one.
+   **Add Picture** reserves another position. Click a saved thumbnail to crop,
+   rename the picture or select it for a retake. Check the saved edges.
+5. **Send to Muse** works after one confirmed picture. Empty positions are
+   omitted from the ordered photos. The Mac sets `awaiting_muse`. Nothing
+   posts to eBay. Earlier sessions retain their existing slot rules.
 6. To stop without sending, **Abandon session** and confirm. This closes
    the session and retains its files. It releases the SKU for a fresh attempt.
 
@@ -118,45 +116,57 @@ export INTAKE_TOKEN
 ```
 
 Open `http://<mac-lan-address>:8787/control` on the Mac. Enter the test token
-via **Token**. Use the same address without the path on the phone. If the Mac
+via **Settings**. Use the same address without the path on the phone. If the Mac
 firewall asks about incoming connections, Sean handles that prompt. Stop the
 test server with Ctrl-C and run `unset INTAKE_TOKEN` when finished. Keep
 disposable data separate from the repository and live inventory.
 
 ### Framing and live preview
 
-Choose the item type for the slot list, then select **Card**, **Memorabilia
-Portrait** or **Memorabilia Landscape** for framing. Card items default to Card.
-Memorabilia recalls the last media orientation in this tab and uses station
-history in a fresh tab. An explicit override changes only framing. The Mac
-stores optional `framing_profile` metadata and keeps `item_type` unchanged.
-Older sessions without the field still work.
+Choose **Card**, **Memorabilia Portrait**, **Memorabilia Landscape** or a
+saved custom profile. The choice sets the item type when starting a session.
+Switching during capture changes framing only. One tab controls preview.
+Use **Show live camera** with the same configured token on the Mac and phone.
 
-Use **Show live camera** with a configured token on both devices. One tab at
-a time can control the camera. The phone also offers profile selection when
-idle. During a session the Mac chooses the profile. From the Mac use **1/2/3**
-in the order above, **+/−** to zoom and arrows to move the dashed guide.
-Shortcuts leave text fields alone. Wait for the reported zoom to settle.
-The maximum uses the camera format’s upscale threshold and device limits.
-Check sharpness on the saved shot. Click the image to focus and meter, then
-lock after settling. A different focus point releases the lock.
+Drag within mint to move the listing crop. Drag a corner or edge to resize.
+Lock aspect to preserve the current shape. Drag the red boundary outside
+mint or use **Advanced framing** for guide edges, inset and rig exclusion.
+Click to focus and meter. Lock after settling. Arrows nudge the selected
+edge or box, Shift + arrows resize, +/− zoom, and 1/2/3 choose built-ins.
+Wait for the reported zoom to settle. Keep space around the whole item.
 
-Keep all edges inside mint with a little background and clear of the red
-exclusion band. **Save** stores the current profile on the phone. **Reset**
-loads just that profile’s defaults for inspection. Save before switching if
-you want to keep edits. The phone copies legacy card and memorabilia settings
-to Card and Portrait on first load, preserving both old keys. Landscape starts
-with a wide guide for a portrait-mounted phone. Profiles change crop geometry,
-not phone rotation. Check the [physical checklist](ios/PHYSICAL-CHECKS.md)
-before relying on a new setup.
+**Save As** suggests a name from subject, shape and zoom. Edit it before
+saving. Custom profiles and the last selection persist in this browser at
+this intake origin. Settings lets you rename or delete custom profiles.
+The token stays in tab storage only. A custom session snapshots normalized
+guide, inset, exclusion, zoom and focus settings for phone recovery. The
+guide encodes aspect and the aspect lock preference stays in the browser.
+Verify orientation and framing each time. **Save on phone** persists the
+selected built-in calibration. **Reset** previews its defaults. Saved B3
+calibrations take precedence, so reset Landscape to try the raised guide
+and bottom exclusion. Confirm actual tripod clearance before saving.
 
 The camera sends one preview JPEG at a time, targeting 10 fps at 640 pixels
 wide, dropping to 480 and about 3 fps under heat, low power or slow uploads.
 The Mac holds only the latest frame in memory. Browser reads long-poll for
-a newer frame. The panel shows phone upload fps and approximate frame age
-from phone sampling through browser decode. Sync both clocks first. A stalled
-frame clears after two seconds. Capture and upload take priority. The flash
-indicates a new upload and the thumbnail shows the actual listing crop.
+a newer frame. Compare phone upload fps and kb/s with browser fps and age
+from sampling through decode. Sync clocks first. Low power, phone thermal,
+slow upload and slow frame cycle identify the phone's rate limiter. A gap
+between browser and phone rates suggests checking polling, decode or the
+browser connection. A slow upload can include server delay. After two seconds
+the browser marks the last frame stale and continues reconnecting. Stop
+preview or hide the tab to clear it. Capture and upload take priority.
+
+### Desktop crop review
+
+Click a saved picture. Drag the box or handles, choose a ratio, rotate in
+quarter turns and compare Before and After. Crop away contact lines only
+where all item edges remain visible. Retake if necessary. Copy previous
+uses the preceding saved picture's edit. Apply to all uses the same fractional
+coordinates on each saved image. Review mixed orientations individually.
+Writes are sequential and each picture is atomic. If interrupted, reopen
+and check which edits succeeded. Reset then Apply restores the exact phone
+listing bytes. The full camera original stays on the phone.
 
 ### Physical station test
 
@@ -164,10 +174,9 @@ Use a blank card or non-inventory prop and disposable SKUs only.
 
 1. Before starting an item, check that the phone shows **IDLE** and the Mac
    shows recent camera contact. Check preview framing and rotation.
-2. Start Baseball card with a disposable SKU. Press the paired shutter once
-   for each of front, back, corners and serial. Verify one new thumbnail and
-   one advance per press. Check **COMPLETE**, then **Send to Muse**. Verify
-   one manifest with all four slots and `awaiting_muse` in the test directory.
+2. Start Card with a disposable SKU. Press the paired shutter once per
+   picture. Verify one thumbnail and one advance per press. Send after one
+   picture and confirm one ordered photo and `awaiting_muse` in the manifest.
 3. Start Memorabilia under a second SKU. Open phone settings, queue a desktop
    capture, cancel it, then close settings. Confirm no shot or slot advance.
    Use **Capture** or Space for one shot and the phone button for another.
@@ -176,7 +185,7 @@ Use a blank card or non-inventory prop and disposable SKUs only.
 4. Interrupt Wi-Fi or restart the disposable server mid-session. If a PUT
    already succeeded, verify confirmation resumes for the same version. Check
    for no duplicate session, repeated exposure or lost confirmed photo.
-   Finish the remaining slots. Confirm the originals are present in the app
+   Finish with any confirmed pictures. Confirm the originals are present in the app
    container, including the earlier version of the retake.
 5. If the paired shutter changes volume but fails to take a photo, verify
    the live preview and active slot first. The **Test volume-up fallback**
@@ -229,18 +238,35 @@ Only one station manifest may be `capturing`. Legacy uploads remain independent.
 | Request | Behavior |
 |---|---|
 | `GET /station` | Poll about once per second. Idle returns a null `id`. Active responses include `status`, `item_type`, `sku`, `note`, `slots`, `current_slot`, `uploaded_slots`, per-slot `versions`, `capture_seq`, `pending_capture`, `upload_seq`, `unconfirmed` and `camera_connected`. |
-| `POST /station/sessions` | Send `item_type`, `sku`, optional `framing_profile` (`card`, `memorabilia_portrait` or `memorabilia_landscape`), optional `note` and a unique nonempty `client_request_id`. First create returns 201. Replaying identical details returns the original session with 200, even after finish. A changed payload for that ID, a conflicting active session or reused completed SKU returns 409. |
+| `POST /station/sessions` | Send `pictures: true` for open-ended capture, `item_type`, `sku`, optional `framing_profile` (`card`, `memorabilia_portrait` or `memorabilia_landscape`), optional `note` and a unique nonempty `client_request_id`. First create returns 201. Replaying identical details returns the original session with 200, even after finish. A changed payload for that ID, a conflicting active session or reused completed SKU returns 409. |
 | `POST /station/camera/heartbeat` | Send `{}` every couple seconds. Connection status expires after five seconds or restart. No device identity is stored. |
 | `GET /sessions/<id>/photos/<slot>` | Read the uploaded listing JPEG for a Station slot. The browser scales it for thumbnails and refreshes on version changes. |
+
+For `pictures: true`, stable IDs are `picture_1`, `picture_2`, and so on.
+The optional `custom` object contains `guide_rect`, `inset`, `exclusion_edge`,
+`exclusion_width`, `zoom_factor`, `focus_point` and `lock_focus_exposure`.
+For Muse, read the completed manifest's `photos` in order and use each
+`file` for the current listing. Identify views by image content and order.
+A user label is optional context. Ignore empty station positions and sources.
+
+GET `/station/sessions/<id>/listing/<slot>` returns the pre-edit listing.
+PUT the edited JPEG there with `If-Match: "<version>-<listing_version>"`
+(initial listing revision zero) and an `X-Crop` JSON object with `rotation`
+and normalized `rect` in rotated coordinates. The first edit retains a hard
+link under `sources/`. The manifest tracks `source`, `listing_version` and
+`crop`. Camera upload counters stay unchanged. Retakes start a fresh edit
+history. Reopen the editor after a conflict.
 
 Use these POST actions under `/station/sessions/<id>/`.
 
 | Action | JSON and semantics |
 |---|---|
-| `select-slot` | `{"slot":"front"}` selects a shot or retake while no capture is pending. |
-| `capture` | `{"slot":"front"}` guards against stale selection. Returns `pending_capture` with `seq` and `slot`. Repeated clicks share the pending request. |
+| `add-slot` | Send `expected_count` with the current slot count to append and select a picture. |
+| `label` | Send `slot`, capture `version` and `label` for a saved picture. Blank restores its number. |
+| `select-slot` | `{"slot":"picture_1"}` selects a shot or retake while no capture is pending. |
+| `capture` | `{"slot":"picture_1"}` guards against stale selection. Returns `pending_capture` with `seq` and `slot`. Repeated clicks share the pending request. |
 | `cancel-capture` | `{"capture_seq":1}` cancels that pending command before upload. |
-| `photo-complete` | After PUT, send `{"slot":"front","upload_seq":1,"capture_seq":1}`. Omit `capture_seq` for a shutter shot. Confirmation requires a fresh upload for this slot. Supplied counters must match. |
+| `photo-complete` | After PUT, send `{"slot":"picture_1","upload_seq":1,"capture_seq":1}`. Omit `capture_seq` for a shutter shot. Confirmation requires a fresh upload for this slot. Supplied counters must match. |
 | `finish` | Send `{}` after confirmation or `{"allow_missing":true}` after explicit approval to omit slots. Pending work blocks completion. Replays preserve the timestamp and downstream status. |
 | `abandon` | `{"confirm":true}` retains the folder and marks the session `abandoned`. |
 
@@ -253,6 +279,8 @@ is set, resume confirmation for that upload instead of firing the shutter
 again. Retrying the identical PUT before confirmation returns the same version.
 After confirmation, read `/station` to reconcile a lost response. A null
 `current_slot` means all slots are filled.
+
+For legacy sessions created without `pictures: true` only
 
 - `baseball_card` uses front, back, corners, serial.
 - `memorabilia` uses front, back, detail, damage.
@@ -324,8 +352,7 @@ server, real photos, tracker, external network or Xcode.
 6. [ ] SKU/bin labels so sold items are findable
 
 ## Baseball cards
-Yes — item_type=baseball_card switches slots to front/back/corners/serial and
-the identifier extracts player/year/set/card#/parallel/serial/graded.
+The Card profile sets `item_type=baseball_card`. The identifier extracts player/year/set/card#/parallel/serial/graded.
 Card gotchas handled in agent specs: parallel ID, fake RC claims, raw vs graded
 comps, Standard Envelope economics, bundle-instead-of-list under ~$5 median.
 

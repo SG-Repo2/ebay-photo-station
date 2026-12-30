@@ -79,6 +79,78 @@ class DesktopTests(unittest.TestCase):
         result = self.call("PUT", self.photos + slot, image)
         return self.action("photo-complete", slot=slot, upload_seq=result["upload_seq"])
 
+    def test_open_pictures_restart_order_and_retake(self):
+        state = self.create(pictures=True)
+        self.assertEqual(state["slots"], ["picture_1"])
+        self.create(409)
+        self.action("finish", 400)
+        self.action("skip-slot", 409, slot="picture_1")
+        self.action("add-slot", expected_count=1)
+        self.action("add-slot", 409, expected_count=1)
+        self.assertEqual(self.shoot("picture_2")["current_slot"], "picture_1")
+        self.action("capture", slot="picture_1")
+        self.assertEqual(self.shoot("picture_1")["current_slot"], "picture_3")
+        self.stop_server()
+        self.start_server()
+        for i in range(3, 8):
+            self.assertEqual(self.shoot(f"picture_{i}")["current_slot"], f"picture_{i+1}")
+        self.action("label", 409, slot="picture_2", label="Signature", version=99)
+        self.action("label", slot="picture_2", label="Signature", version=1)
+        self.action("select-slot", slot="picture_2")
+        self.assertEqual(self.shoot("picture_2", BACK)["current_slot"], "picture_8")
+        self.action("finish")
+        photos = json.loads((self.folder / "manifest.json").read_text())["photos"]
+        self.assertEqual(list(photos), [f"picture_{i}" for i in range(1, 8)])
+        self.assertEqual(photos["picture_2"]["label"], "Signature")
+        self.assertEqual(photos["picture_1"]["label"], "Picture 1")
+        self.assertEqual(photos["picture_2"]["version"], 8)
+
+    def test_custom_picture_profile_and_single_finish(self):
+        patch = dict(guide_rect=[.1,.1,.9,.7], zoom_factor=2, inset=.02, focus_point=[.5,.4],
+                     lock_focus_exposure=False, exclusion_edge="bottom", exclusion_width=.2)
+        self.create(400, pictures=True, custom={**patch, "inset": 2})
+        state = self.create(pictures=True, custom=patch, framing_profile="card")
+        self.assertEqual(state["custom"], patch)
+        self.assertEqual(self.create(200, pictures=True, custom=patch, framing_profile="card"), state)
+        self.shoot("picture_1")
+        self.assertEqual(self.action("finish")["uploaded_slots"], ["picture_1"])
+
+    def test_listing_source_revision_and_recovery(self):
+        self.create(pictures=True)
+        self.shoot("picture_1")
+        path = self.base + "/listing/picture_1"
+        recipe = {"rect": [.1, .2, .9, .8], "rotation": 90}
+        headers = {"If-Match": '"1-0"', "X-Crop": json.dumps(recipe)}
+        self.call("PUT", path, BACK, 400, **{**headers, "X-Crop": "{}"})
+        with patch.object(intake, "write_manifest", side_effect=OSError):
+            self.call("PUT", path, BACK, 500, **headers)
+        self.assertEqual(self.call("GET", path), FRONT)
+        self.call("PUT", path, BACK, **headers)
+        self.call("PUT", path, FRONT, 409, **headers)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.state()["edits"]["picture_1"], {"version": 1, "crop": recipe})
+        self.assertEqual(self.state()["upload_seq"], 1)
+        self.assertEqual(self.call("GET", path), FRONT)
+        self.assertEqual(self.call("GET", self.photos + "picture_1"), BACK)
+        self.action("finish")
+        self.call("PUT", path, FRONT, 409, **{**headers, "If-Match": '"1-1"'})
+        photo = json.loads((self.folder / "manifest.json").read_text())["photos"]["picture_1"]
+        self.assertEqual((self.folder / photo["source"]).read_bytes(), FRONT)
+        self.assertEqual((self.folder / photo["file"]).read_bytes(), BACK)
+
+    def test_crop_cannot_cross_capture_or_retake(self):
+        self.create(pictures=True)
+        self.shoot("picture_1")
+        self.action("select-slot", slot="picture_1")
+        self.action("capture")
+        path = self.base + "/listing/picture_1"
+        headers = {"If-Match": '"1-0"', "X-Crop": '{"rect":[0,0,1,1],"rotation":0}'}
+        self.call("PUT", path, BACK, 409, **headers)
+        self.shoot("picture_1", BACK)
+        self.call("PUT", path, FRONT, 409, **headers)
+        self.assertEqual(self.call("GET", path), BACK)
+
     def test_framing_review_follows_current_retake(self):
         self.create()
         for version, flag in enumerate(("retake", "uncalibrated", "check"), 1):
@@ -326,7 +398,7 @@ class DesktopTests(unittest.TestCase):
         self.shoot("front")
         intake.TOKEN = "test-only"
         page = self.call("GET", "/control").decode()
-        for value in (self.sid, self.item["note"], intake.TOKEN, "localStorage"):
+        for value in (self.sid, self.item["note"], intake.TOKEN, 'localStorage.setItem("intakeToken"'):
             self.assertNotIn(value, page)
         for value in ("sessionStorage", "X-Intake-Token", "/station", "Art House Capture"):
             self.assertIn(value, page)

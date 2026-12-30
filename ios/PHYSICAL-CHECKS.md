@@ -1,4 +1,4 @@
-# Station camera acceptance · Slice B3
+# Station camera acceptance · Slice B3.1
 
 Run these checks with Sean on a disposable station when physical testing is assigned.
 Use the README’s disposable setup with the updated server and controller, a fresh
@@ -6,37 +6,45 @@ private token, blank props and synthetic labels. Keep the watcher and live intak
 out of the test. Install the updated app over the existing app with the same
 bundle ID. Never uninstall to troubleshoot.
 
-## Calibrate each box
+## B3.1 framing and preview
 
-1. Mount the camera phone, choose the final orientation, and keep the stage and
-   tripod fixed. Pair the Bluetooth shutter only to this phone. Confirm the
-   camera is using the rear wide lens and the torch stays off.
-2. Compare the old card and memorabilia calibrations to Card and Portrait
-   on first load. While idle switch among Card, Portrait and Landscape on the
-   phone and in calibration. During a session verify the Mac selection wins.
-   Recalibrate after rotation or moving the rig.
-3. Try 1× and a higher enabled preset. Check that magnification changes, read
-   the actual zoom, and record any unavailable presets. Tap the item to set
-   the autofocus and exposure point. Let the camera settle.
-4. Align the dashed guide to the stage. Adjust **Inset** so the mint crop
-   includes background around the entire item. Choose the
-   edge nearest the rig or wall and widen the red exclusion band. Deliberately
-   overlap the crop and verify the red warning. Move clear, then save. If the
-   rig covers the prop, move the rig and recalibrate. Do not clip the item.
-5. Relaunch, select each profile and verify the guide, inset, exclusion and zoom.
-   In session, tap the lock after focus settles and check focus and brightness
-   remain steady. Unlock and refocus. A new focus point should release the lock. Controls depend on the hardware.
+1. Fix the overhead mount and pair the shutter only to the camera phone.
+   Ensure the rear wide camera is active and the torch is off. Open Settings
+   on the Mac, connect, reopen and verify a blank token field. Clear and
+   reconnect. Confirm no logo or second item selector.
+2. Check saved B3 profiles first. Reset Landscape for inspection without
+   saving over calibration. The new guide spans 23–67% vertically. The bottom
+   30% is marked for tripod legs. Verify actual leg clearance, wall, all four
+   item edges and breathing room on both the live preview and listing JPEG.
+   Record the measured lower edge and adjust the rig if needed. Reject clipping.
+3. Drag the mint box, sides and corners slowly, then rapidly. Release outside
+   the canvas. Test aspect lock, nudge and Shift + arrows, the red edge,
+   zoom ramps and advanced sliders. Verify no jumping or blank frames and
+   that the phone converges to the final edit. Check overlap and rotation
+   warnings. Verify typing in SKU or Note leaves framing unchanged.
+4. Try Save As with the suggestion and a renamed profile. Switch away and
+   back, reload, restart the app and check guide, aspect, zoom, focus,
+   exclusion and inset. Verify custom rename/delete only on a disposable
+   profile. Confirm the three built-ins still load independently.
+5. Sync clocks. Compare phone fps, browser fps, kb/s, age and rate reason
+   under normal conditions and Low Power Mode. Interrupt Wi-Fi for over four
+   seconds. Expect a retained stale frame and automatic recovery with the
+   latest frame. Check that Stop and hiding the tab clear it. Record any
+   thermal or upload slowdown separately from browser-only drops.
 
 ## Capture and recover
 
-- Shoot a card front and back using only the paired shutter. Check one advance
-  per press and finish on the Mac without a missing-photo dialog. On another
-  card shoot corners and serial, then add Detail. Try skipping and reselecting
-  an optional slot from the phone.
-- Shoot all four memorabilia views, add Detail on the Mac and Page on the phone.
-  Use desktop Capture for one photo. Select an extra on the phone and retake.
-  Check that only its version changes. Verify the ordered six-photo manifest
-  reaches `awaiting_muse` with the correct SKU and type.
+- Confirm Picture 1 alone can be sent. Start a second item, press the
+  shutter through Picture 5 and add another on the Mac and phone. Fill out
+  of order. Retake and rename a saved picture. Check stable IDs, ordered
+  labels, one version change per retake and no omissions prompt.
+- Open a thumbnail, trim a synthetic contact line and compare Before/After.
+  Try rotation, presets, Copy previous, Apply to all and Reset. Verify
+  unchanged source bytes, full phone originals and the latest listing at
+  each manifest file path. Try a retake with an editor open and verify
+  stale writes fail. Send and inspect ordered photos and `awaiting_muse`.
+- Separately resume an old disposable named-slot session. Verify original
+  required slots, optional skip, Detail/Page extras and recovery still work.
 - Interrupt Wi-Fi during a disposable upload, then restart the disposable
   server on the same port and storage. Verify one capture, one confirmed
   version, and no second exposure. Check the app container for the untouched
@@ -140,5 +148,4 @@ scanout. Repeat the physical measurement above before accepting LAN latency.
 3. Switch profiles within one session. Verify identical SKU, item type, slot
    order, current slot and versions. Check one flash and one thumbnail update
    per shutter or desktop upload. Retake, add a slot and repeat the recovery
-   test. Reopen the controller and verify the last media orientation and
-   the Card default on their respective next sessions.
+   test. Reopen the controller and verify the last selected profile.

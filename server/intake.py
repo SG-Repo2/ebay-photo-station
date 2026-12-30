@@ -37,6 +37,7 @@ SLOTS = {
     "baseball_card": ["front", "back", "corners", "serial"],
     "memorabilia": ["front", "back", "detail", "damage"],
 }
+EDIT_ROUTE = re.compile(r"/station/sessions/([^/]+)/listing/([a-z0-9_-]{1,32})")
 PHOTO_ROUTE = re.compile(r"/sessions/([^/]+)/photos/([^/]+)")
 
 
@@ -89,6 +90,9 @@ def read_manifest(d):
 
 
 def slot_info(kind, slots):
+    if slots and slots[0] == "picture_1":
+        return [dict(name=name, label=f"Picture {i+1}", order=i, required=False, extra=False)
+                for i, name in enumerate(slots)]
     return [{"name": name, "label": name.replace("_", " ").capitalize(), "order": i,
              "required": i < (2 if kind == "baseball_card" else 4),
              "extra": i >= 4} for i, name in enumerate(slots)]
@@ -101,6 +105,13 @@ def next_extra(slots, label):
         return label
     number = 2 + sum(name.startswith(label + "_") for name in slots)
     return f"{label}_{number}"
+
+
+def add_picture(s):
+    name = f"picture_{len(s['slots'])+1}"
+    s["slots"].append(name)
+    s["slot_info"] = slot_info(None, s["slots"])
+    s["current_slot"] = name
 
 
 def next_slot(m):
@@ -120,11 +131,26 @@ def validate_station(m):
             or any(type(s.get(k)) is not int for k in ("capture_seq", "upload_seq"))):
         raise IntakeError(500, "invalid station manifest")
     kind, slots = m["item_type"], s["slots"]
-    if slots[:4] != SLOTS[kind]:
+    if type(s.get("pictures", False)) is not bool:
         raise IntakeError(500, "invalid station layout")
-    for i, name in enumerate(slots[4:], 4):
-        if name not in (next_extra(slots[:i], "detail"), next_extra(slots[:i], "page")):
-            raise IntakeError(500, "invalid extra slot")
+    if s.get("pictures"):
+        if not slots or slots != [f"picture_{i+1}" for i in range(len(slots))]:
+            raise IntakeError(500, "invalid picture order")
+    else:
+        if slots[:4] != SLOTS[kind]:
+            raise IntakeError(500, "invalid station layout")
+        for i, name in enumerate(slots[4:], 4):
+            if name not in (next_extra(slots[:i], "detail"), next_extra(slots[:i], "page")):
+                raise IntakeError(500, "invalid extra slot")
+    if "custom" in s and not valid_custom(s["custom"]):
+        raise IntakeError(500, "invalid custom profile")
+    for key, photo in m["photos"].items():
+        if "listing_version" in photo and (
+                type(photo["listing_version"]) is not int or photo["listing_version"] < 1
+                or not valid_crop(photo.get("crop"))
+                or photo.get("source") != f"sources/{key}-{photo.get('version')}.jpg"
+                or type(photo.get("source_bytes")) is not int or not 0 < photo["source_bytes"] <= MAX_JPEG):
+            raise IntakeError(500, "invalid listing edit")
     info = slot_info(kind, slots)
     skipped = s.get("skipped_slots", [])
     optional = [x["name"] for x in info if not x["required"]]
@@ -189,6 +215,20 @@ def save_photo(d, slot, data, capture_seq=None, review=None):
             raise IntakeError(409, "confirm the previous upload first")
         station["upload_seq"] += 1
         station["unconfirmed"] = slot
+    record = {"file": f"photos/{slot}.jpg", "bytes": len(data), "uploaded_at": now()}
+    if station:
+        record["version"] = station["upload_seq"]
+        if station.get("pictures"):
+            record["label"] = m["photos"].get(slot, {}).get("label", slot.replace("_", " ").capitalize())
+        if review in ("retake", "uncalibrated", "check"):
+            record["framing_review"] = review
+    m["photos"][slot] = record
+    publish_photo(d, m, slot, data)
+    if station:
+        return station["upload_seq"]
+
+
+def publish_photo(d, m, slot, data):
     path = d / "photos" / f"{slot}.jpg"
     if path.parent.is_symlink() or path.is_symlink():
         raise IntakeError(500, "invalid photo path")
@@ -204,12 +244,6 @@ def save_photo(d, slot, data, capture_seq=None, review=None):
         if replacing:
             backup.unlink()
         raise
-    m["photos"][slot] = {"file": f"photos/{slot}.jpg", "bytes": len(data),
-                         "uploaded_at": now()}
-    if station:
-        m["photos"][slot]["version"] = station["upload_seq"]
-        if review in ("retake", "uncalibrated", "check"):
-            m["photos"][slot]["framing_review"] = review
     try:
         write_manifest(d, m)
     except OSError:
@@ -225,8 +259,56 @@ def save_photo(d, slot, data, capture_seq=None, review=None):
             backup.unlink()
         except OSError:
             print("Retake saved. Inspect the previous photo backup.", file=sys.stderr)
-    if station:
-        return station["upload_seq"]
+
+
+def crop_source(d, m, slot):
+    current = photo_path(d, m, slot)
+    photo = m["photos"][slot]
+    if not photo.get("listing_version"):
+        return current
+    source = d / "sources" / f"{slot}-{photo['version']}.jpg"
+    if (source.parent.is_symlink() or source.is_symlink() or not source.is_file()
+            or source.stat().st_size != photo.get("source_bytes")):
+        raise IntakeError(500, "missing crop source")
+    return source
+
+
+def valid_crop(recipe):
+    return (isinstance(recipe, dict) and set(recipe) == {"rect", "rotation"}
+            and type(recipe["rotation"]) is int and recipe["rotation"] in (0, 90, 180, 270)
+            and valid_adjustment("guide_rect", recipe["rect"]))
+
+
+def edit_listing(d, slot, data, headers):
+    m = read_manifest(d)
+    s = m.get("station")
+    if not s or m["status"] != "capturing" or s["pending_capture"] or s["unconfirmed"]:
+        raise IntakeError(409, "wait for an active, confirmed photo")
+    photo = m["photos"].get(slot)
+    if not photo or headers.get("If-Match") != f'"{photo["version"]}-{photo.get("listing_version", 0)}"':
+        raise IntakeError(409, "photo changed, reopen the editor")
+    try:
+        recipe = json.loads(headers.get("X-Crop", "null"))
+    except (ValueError, RecursionError):
+        recipe = None
+    if not valid_crop(recipe):
+        raise IntakeError(400, "invalid crop")
+    source = crop_source(d, m, slot)
+    if not photo.get("listing_version"):
+        folder = d / "sources"
+        folder.mkdir(exist_ok=True)
+        original = folder / f"{slot}-{photo['version']}.jpg"
+        if folder.is_symlink() or original.is_symlink():
+            raise IntakeError(500, "unsafe crop source")
+        # Retry safely if a previous manifest write failed after linking.
+        if not original.exists():
+            os.link(source, original)
+        elif not original.samefile(source):
+            raise IntakeError(409, "inspect conflicting crop source")
+        photo.update(source=str(original.relative_to(d)), source_bytes=photo["bytes"])
+    photo.update(bytes=len(data), crop=recipe, listing_version=photo.get("listing_version", 0)+1)
+    publish_photo(d, m, slot, data)
+    return {"listing_version": photo["listing_version"]}
 
 
 def create_session(source, item_type, note, **extra):
@@ -263,7 +345,7 @@ def complete_session(d, m, allow_missing=False):
             raise IntakeError(409, "missing photos: " + ", ".join(missing))
         m["photos"] = {k: m["photos"][k] for k in station["slots"] if k in m["photos"]}
     for slot in m["photos"]:
-        photo_path(d, m, slot)
+        crop_source(d, m, slot)
     m["status"] = "awaiting_muse"
     m["completed_at"] = now()
     write_manifest(d, m)
@@ -376,6 +458,13 @@ def valid_adjustment(key, value):
     return key == "action" and value in ("save", "reset")
 
 
+def valid_custom(patch):
+    fields = {"guide_rect", "inset", "exclusion_edge", "exclusion_width", "focus_point",
+              "lock_focus_exposure", "zoom_factor"}
+    return isinstance(patch, dict) and set(patch) == fields and all(
+        valid_adjustment(k, v) for k, v in patch.items())
+
+
 class CameraRelay:
     """Volatile, single-controller lease. All calls run under STATION_LOCK."""
     def __init__(self):
@@ -476,10 +565,11 @@ class CameraRelay:
             if current.get("id") and current["item_type"] != patch.get("mode", self.actual.get("mode")):
                 raise IntakeError(409, "mode follows the active session")
             if "framing_profile" in patch:
-                if len(patch) != 1 or not self.actual.get("framing_profile"):
+                custom = {k: v for k, v in patch.items() if k != "framing_profile"}
+                if (custom and not valid_custom(custom)) or not self.actual.get("framing_profile"):
                     raise IntakeError(409, "switch profiles separately on an updated phone")
                 if current.get("id"):
-                    station.set_profile(patch["framing_profile"])
+                    station.set_profile(patch["framing_profile"], custom)
             self.desired = patch
             self.revision = secrets.token_hex(12)
         else:
@@ -523,14 +613,20 @@ class Station:
     def state(self, m=None):
         connected = self.heartbeat is not None and time.monotonic() - self.heartbeat < 5
         if not m:
-            return {"id": None, "status": "idle", "camera_connected": connected,
+            return {"id": None, "status": "idle", "camera_connected": connected, "supports_pictures": True,
                     **({"last_media_profile": self.last_media[1]} if self.last_media else {})}
-        return {**m["station"], "id": m["id"], "status": m["status"],
+        slots = m["station"]["slot_info"]
+        if m["station"].get("pictures"):
+            slots = [{**x, "label": m["photos"].get(x["name"], {}).get("label", x["label"])}
+                     for x in slots]
+        return {**m["station"], "slot_info": slots, "id": m["id"], "status": m["status"],
                 **({"framing_profile": m["framing_profile"]} if "framing_profile" in m else {}),
                 "item_type": m["item_type"], "sku": m["sku"], "note": m["note"],
                 "uploaded_slots": [s for s in m["station"]["slots"] if s in m["photos"]],
                 "framing_review": {k: v["framing_review"] for k, v in m["photos"].items()
                                    if "framing_review" in v},
+                "edits": {k: {"version": v["listing_version"], "crop": v["crop"]}
+                          for k, v in m["photos"].items() if v.get("listing_version")},
                 "versions": {k: v["version"] for k, v in m["photos"].items()},
                 "camera_connected": connected}
 
@@ -541,13 +637,17 @@ class Station:
         with session_lock(d):
             return self.state(read_manifest(d))
 
-    def set_profile(self, profile):
+    def set_profile(self, profile, custom):
         d = session_dir(self.active)
         with session_lock(d):
             m = read_manifest(d)
             if m["station"]["unconfirmed"] or m["station"]["pending_capture"]:
                 raise IntakeError(409, "wait for capture")
             m["framing_profile"] = profile
+            if custom:
+                m["station"]["custom"] = custom
+            else:
+                m["station"].pop("custom", None)
             write_manifest(d, m)
             if profile != "card":
                 self.last_media = (m["id"], profile)
@@ -557,6 +657,12 @@ class Station:
         note, key = data.get("note", ""), data.get("client_request_id")
         if not isinstance(kind, str) or kind not in SLOTS:
             raise IntakeError(400, "choose baseball_card or memorabilia")
+        pictures = data.get("pictures", False)
+        if type(pictures) is not bool:
+            raise IntakeError(400, "invalid pictures mode")
+        custom = data.get("custom")
+        if custom is not None and not valid_custom(custom):
+            raise IntakeError(400, "invalid custom profile")
         profile = data.get("framing_profile")
         if "framing_profile" in data and profile not in PROFILES:
             raise IntakeError(400, "invalid framing profile")
@@ -568,6 +674,8 @@ class Station:
             d = session_dir(self.requests[key])
             with session_lock(d):
                 m = read_manifest(d)
+                if pictures != m["station"].get("pictures", False) or custom != m["station"].get("initial_custom"):
+                    raise IntakeError(409, "request ID already used for another layout")
                 if (kind, sku, note, profile) != (m["item_type"], m["sku"], m["note"], m["station"].get("initial_profile")):
                     raise IntakeError(409, "request ID already used for different details")
                 return 200, self.state(m)
@@ -582,6 +690,11 @@ class Station:
                    "slot_info": slot_info(kind, SLOTS[kind]), "skipped_slots": [],
                    "capture_seq": 0, "pending_capture": None, "upload_seq": 0,
                    "unconfirmed": None}
+        if pictures:
+            station.update(pictures=True, slots=[])
+            add_picture(station)
+        if custom:
+            station.update(custom=custom, initial_custom=custom)
         if profile:
             station["initial_profile"] = profile
         m = create_session("desktop", kind, note, sku=sku, station=station,
@@ -626,8 +739,19 @@ class Station:
                 photo_path(d, m, slot)
                 s["unconfirmed"] = s["pending_capture"] = None
                 s["current_slot"] = next_slot(m)
+                if s.get("pictures") and not s["current_slot"]:
+                    add_picture(s)
             elif s["unconfirmed"]:
                 raise IntakeError(409, "wait for photo confirmation")
+            elif action == "label":
+                label = data.get("label")
+                if not s.get("pictures") or not isinstance(slot, str) or slot not in m["photos"]:
+                    raise IntakeError(400, "select a saved picture")
+                if pending or data.get("version") != m["photos"][slot]["version"]:
+                    raise IntakeError(409, "picture changed or capture pending")
+                if not isinstance(label, str) or len(label) > 60 or (label and not label.isprintable()):
+                    raise IntakeError(400, "enter up to 60 printable characters")
+                m["photos"][slot]["label"] = label.strip() or slot.replace("_", " ").capitalize()
             elif action == "cancel-capture":
                 if not pending or data.get("capture_seq") != pending["seq"]:
                     raise IntakeError(409, "no matching pending capture")
@@ -646,6 +770,10 @@ class Station:
                 if action == "add-slot":
                     if data.get("expected_count", len(s["slots"])) != len(s["slots"]):
                         raise IntakeError(409, "slot list changed, refresh before adding")
+                    if s.get("pictures"):
+                        add_picture(s)
+                        write_manifest(d, m)
+                        return self.state(m)
                     slot = next_extra(s["slots"], data.get("label", "detail"))
                     s["slots"].append(slot)
                     s["slot_info"] = slot_info(m["item_type"], s["slots"])
@@ -653,7 +781,7 @@ class Station:
                 elif slot not in s["slots"]:
                     raise IntakeError(400, "invalid slot")
                 elif action == "skip-slot":
-                    if slot in m["photos"] or s["slot_info"][s["slots"].index(slot)]["required"]:
+                    if s.get("pictures") or slot in m["photos"] or s["slot_info"][s["slots"].index(slot)]["required"]:
                         raise IntakeError(409, "only empty optional slots can be skipped")
                     if slot not in skipped:
                         skipped.append(slot)
@@ -768,6 +896,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/station":
             with STATION_LOCK:
                 return 200, self.station().current()
+        match = EDIT_ROUTE.fullmatch(self.path)
+        if match:
+            sid, slot = match.groups()
+            d = session_dir(sid)
+            with session_lock(d):
+                return 200, crop_source(d, read_manifest(d), slot).read_bytes()
         match = PHOTO_ROUTE.fullmatch(self.path)
         if match:
             sid, slot = match.groups()
@@ -849,7 +983,8 @@ class Handler(BaseHTTPRequestHandler):
             data = self.read_body(FRAME_LIMIT)
             with STATION_LOCK:
                 return 200, self.station().camera.image(self.headers.get("X-Preview-Lease"), data, sampled)
-        match = PHOTO_ROUTE.fullmatch(self.path)
+        edit = EDIT_ROUTE.fullmatch(self.path)
+        match = edit or PHOTO_ROUTE.fullmatch(self.path)
         if not match:
             raise IntakeError(404, "not found")
         sid, slot = match.groups()
@@ -861,6 +996,8 @@ class Handler(BaseHTTPRequestHandler):
                 and data.endswith(b"\xff\xd9")):
             raise IntakeError(400, "expected a complete JPEG")
         with session_lock(d):
+            if edit:
+                return 200, edit_listing(d, slot, data, self.headers)
             version = save_photo(d, slot, data, self.headers.get("X-Capture-Seq"),
                                  self.headers.get("X-Framing-Review"))
         result = {"slot": slot, "bytes": len(data)}

@@ -170,12 +170,14 @@ struct StationView: View {
             if let station, let slots = station.slots {
                 slotBar(station, slots)
                 HStack {
-                    if let selected = station.selected {
+                    if station.pictures != true, let selected = station.selected {
                         Text(selected.required ? "Required" : selected.extra ? "Extra" : "Optional")
                             .font(.caption.bold())
                     }
                     Spacer()
-                    if station.slotInfo != nil {
+                    if station.pictures == true {
+                        Button("Add Picture") { change(.add("picture", slots.count)) }
+                    } else if station.slotInfo != nil {
                         if let selected = station.selected, !selected.required, !retake {
                             Button("Skip") { change(.skip(selected.name)) }
                         }
@@ -231,7 +233,9 @@ struct StationView: View {
                         Button { change(.select(name)) } label: {
                             VStack(spacing: 3) {
                                 Image(systemName: saved ? "checkmark.circle.fill" : skipped ? "minus.circle" : current ? "circle.inset.filled" : "circle")
-                                Text(name.replacingOccurrences(of: "_", with: " ").capitalized).font(.caption.bold())
+                                Text(station.slotInfo?.first { $0.name == name }?.label ??
+                                     name.replacingOccurrences(of: "_", with: " ").capitalized)
+                                    .font(.caption.bold()).lineLimit(1)
                             }.frame(minWidth: 62, minHeight: 44)
                         }.foregroundStyle(current ? amber : saved ? Color.mint : Color.secondary)
                             .accessibilityValue(saved ? "Retake" : skipped ? "Skipped" : "Missing")
