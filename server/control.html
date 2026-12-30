@@ -133,7 +133,12 @@ dialog::backdrop{background:#0009}
 #remote{margin-top:16px}
 #remoteGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(295px,36%);gap:20px}
 #mirror{width:100%;height:62vh;object-fit:contain;background:black;cursor:crosshair}
-#adjust{display:grid;gap:10px}
+#adjust{display:grid;gap:10px;min-width:0}
+.profiles{display:grid;grid-template-columns:.7fr 1.3fr 1.3fr;gap:4px}
+.profiles button,#adjust .profiles button{font-size:12px;padding:7px 2px;line-height:1.35}
+.profiles button[aria-pressed=true]{background:#ff79481a;border-color:var(--orange);color:var(--orange)}
+#metrics.stale{color:#ffab86}
+#focusLock[aria-pressed=true]{color:var(--green)}
 #adjust label{display:flex;gap:10px;align-items:center}
 #adjust input[type=range]{flex:1;min-width:40px;padding:0;accent-color:var(--orange)}
 #adjust button{padding:0 10px}
@@ -155,7 +160,8 @@ dialog::backdrop{background:#0009}
   <div id="remoteGrid" hidden>
     <canvas id="mirror" width="640" height="480" aria-label="Live stage. Click to focus and expose."></canvas>
     <fieldset id="adjust" disabled>
-      <div class="tools"><select id="profile" aria-label="Camera profile"><option value="baseball_card">Card</option><option value="memorabilia">Memorabilia</option></select>
+      <div class="profiles" id="profile" role="group" aria-label="Camera profile"></div>
+      <div class="tools">
       <button id="focusLock">Lock focus &amp; exposure</button></div>
       <div class="row"><strong id="actualZoom">Zoom</strong><small id="metrics"></small></div>
       <label><button id="less">−</button><input id="zoom" type="range" aria-label="Zoom" step=".05"><button id="more">+</button></label>
@@ -184,6 +190,9 @@ dialog::backdrop{background:#0009}
             <svg viewBox="0 0 36 36"><g transform="rotate(-9 18 18)"><rect x="3" y="6" width="30" height="24" rx="2"/><path d="M3 11h30M3 25h30M9 6v5m6-5v5m6-5v5m6-5v5M9 25v5m6-5v5m6-5v5m6-5v5M18 11v14"/></g></svg>
             Memorabilia</label>
         </div>
+      </fieldset>
+      <fieldset><legend>Framing profile</legend>
+        <div class="profiles" id="setupProfile" role="group" aria-label="Session framing profile"></div>
       </fieldset>
       <label><span class="label">SKU</span><input id="sku" required placeholder="AHA-0001" maxlength="48" aria-describedby="skuInfo skuWarning">
         <small id="skuInfo"></small><small id="skuWarning" role="alert"></small></label>
@@ -456,7 +465,20 @@ function render() {
 }
 
 function apply(next) {
-  if (next.id !== state?.id) releasePhotos();
+  if (next.last_media_profile && !sessionStorage.getItem("mediaProfile")) {
+    sessionStorage.setItem("mediaProfile",next.last_media_profile);
+  }
+  if (next.id && next.id === state?.id && next.upload_seq > state.upload_seq) {
+    (frame ? canvas : $("preview")).animate([{opacity:.35},{opacity:1}],350);
+  }
+  if (next.id !== state?.id) {
+    releasePhotos();
+    if (state && !next.id) chooseSetup(defaultProfile());
+    if (state && !$("remoteGrid").hidden) {
+      stopPreview();
+      if (next.id) $("togglePreview").click();
+    }
+  }
   if (!next.id && (!state || state.id || !online)) checkSku();
   if (next.id) {
     clearTimeout(skuTimer);
@@ -514,12 +536,15 @@ async function act(action, data) {
 }
 
 form.oninput = event => { createKey = null; if (event.target === $("sku")) checkSku(300); };
-form.onchange = render;
+form.onchange = event => {
+  if (event.target.name === "kind") selectProfile(defaultProfile(), true);
+  render();
+};
 form.onsubmit = event => {
   event.preventDefault();
   if ($("start").disabled) return;
   createKey ||= Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-  act("", {item_type:form.elements.kind.value, sku:$("sku").value.trim().toUpperCase(),
+  act("", {framing_profile:setupProfile, item_type:form.elements.kind.value, sku:$("sku").value.trim().toUpperCase(),
            note:$("note").value, client_request_id:createKey});
 };
 $("capture").onclick = () => act("capture", {slot:state.current_slot});
@@ -541,8 +566,32 @@ $("finish").onclick = () => {
   act("finish", {});
 };
 document.addEventListener("keydown", event => {
-  if (event.code !== "Space" || event.target.closest("input, textarea, select, [contenteditable], dialog") ||
+  if (event.target.closest("input, textarea, select, [contenteditable], dialog") ||
       event.altKey || event.ctrlKey || event.metaKey || $("access").open) return;
+  if (/^[123]$/.test(event.key)) {
+    if (!event.repeat) selectProfile(Object.keys(profiles)[Number(event.key)-1], !state?.id);
+    return;
+  }
+  if (actual && !$("adjust").disabled) {
+    if (["+", "=", "-"].includes(event.key)) {
+      event.preventDefault();
+      setZoom(+$("zoom").value + (event.key === "-" ? -.1 : .1));
+      return;
+    }
+    if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      const rect = edges.map(el => +el.value);
+      const axis = ["ArrowLeft","ArrowRight"].includes(event.key) ? 0 : 1;
+      const delta = ["ArrowLeft","ArrowUp"].includes(event.key) ? -.005 : .005;
+      rect[axis]+=delta; rect[axis+2]+=delta;
+      if (Math.min(...rect)>=0 && Math.max(...rect)<=1) {
+        edges.forEach((el,i)=>el.value=rect[i]);
+        queueChange({guide_rect:rect});
+      }
+      return;
+    }
+  }
+  if (!["Space","Enter"].includes(event.code)) return;
   if (event.target.closest("button") && !event.target.closest("#capture, #slots")) return;
   event.preventDefault();
   if (!event.repeat && !$("capture").disabled) $("capture").click();
@@ -567,6 +616,40 @@ const cameraPath = "/station/camera/";
 const canvas = $("mirror"), ctx = canvas.getContext("2d");
 let generation = 0, lease = null, actual = null, version = null, changes = {}, frame = null;
 let awaiting = false, savedStatus = "", streamTimer;
+const profiles = {card:"Card", memorabilia_portrait:"Memorabilia Portrait", memorabilia_landscape:"Memorabilia Landscape"};
+let setupProfile = "card", sampled = 0, received = 0, frameLoop = null;
+function defaultProfile() {
+  if (form.elements.kind.value === "baseball_card") return "card";
+  return sessionStorage.getItem("mediaProfile")==="memorabilia_landscape" ? "memorabilia_landscape" : "memorabilia_portrait";
+}
+function markProfile(id, name) {
+  for (const button of $(id).children) button.setAttribute("aria-pressed",button.value===name);
+}
+function chooseSetup(name) {
+  if (name !== setupProfile) createKey = null;
+  setupProfile = name;
+  markProfile("setupProfile", name);
+}
+function selectProfile(name, setup) {
+  if (setup) chooseSetup(name);
+  if (name !== "card") sessionStorage.setItem("mediaProfile", name);
+  if (!actual?.framing_profile || $("adjust").disabled || awaiting || Object.keys(changes).length) return;
+  if (!state?.id) chooseSetup(name);
+  if (actual.framing_profile !== name) {
+    queueChange({framing_profile:name});
+    $("adjust").disabled=true;
+    $("remoteStatus").textContent="Switching to "+profiles[name]+"…";
+  }
+}
+for (const id of ["setupProfile","profile"]) {
+  for (const [key,label] of Object.entries(profiles)) {
+    const button=document.createElement("button");
+    button.type="button"; button.value=key; button.textContent=label;
+    button.onclick=()=>selectProfile(key,id==="setupProfile");
+    $(id).append(button);
+  }
+}
+chooseSetup(defaultProfile());
 const edges = ["Left","Top","Right","Bottom"].map(name => {
   const label = document.createElement("label"), input = document.createElement("input");
   input.type = "range"; input.min = 0; input.max = 1; input.step = .001;
@@ -585,7 +668,7 @@ function queueChange(patch) {
   savedStatus = "";
 }
 function setZoom(n) {
-  const value = Math.max(actual.min_zoom, Math.min(actual.max_zoom,n));
+  const value = Math.max(actual.min_zoom, Math.min(actual.safe_zoom,n));
   $("zoom").value = value;
   queueChange({zoom_factor:value});
 }
@@ -594,7 +677,7 @@ $("more").onclick = () => setZoom(+$("zoom").value + .1);
 $("zoom").oninput = e => setZoom(+e.target.value);
 $("safeZoom").onclick = () => setZoom(actual.safe_zoom);
 document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => setZoom(+b.dataset.zoom));
-$("profile").onchange = e => queueChange({mode:e.target.value});
+
 $("focusLock").onclick = () => queueChange({lock_focus_exposure:!actual.lock_focus_exposure});
 $("inset").oninput = e => queueChange({inset:+e.target.value});
 $("width").oninput = e => queueChange({exclusion_width:+e.target.value});
@@ -609,8 +692,10 @@ canvas.onclick = e => {
   if (Math.min(x,y)>=0 && Math.max(x,y)<=1) queueChange({focus_point:[x,y],lock_focus_exposure:false});
 };
 function drawCamera(a) {
-  if (!frame) { ctx.clearRect(0,0,canvas.width,canvas.height); return; }
-  const w = canvas.width = frame.width, h = canvas.height = frame.height;
+  if (!frame || !a) { ctx.clearRect(0,0,canvas.width,canvas.height); return; }
+  const {width:w,height:h}=frame;
+  if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
+  ctx.lineWidth=1;
   ctx.drawImage(frame,0,0);
   const [l,t,r,b] = a.guide_rect, dx = (r-l)*a.inset, dy = (b-t)*a.inset;
   const crop = [(l+dx)*w,(t+dy)*h,(r-l-2*dx)*w,(b-t-2*dy)*h];
@@ -626,26 +711,66 @@ function drawCamera(a) {
   ctx.moveTo(x,y+ch/2); ctx.lineTo(x+cw,y+ch/2);
   ctx.moveTo(x+cw/2,y); ctx.lineTo(x+cw/2,y+ch);
   ctx.stroke();
+  if (a.focus_point) {
+    const [fx,fy]=a.focus_point;
+    ctx.strokeStyle=a.lock_focus_exposure ? "#55efc4" : "#ffcc64";
+    ctx.strokeRect(fx*w-11,fy*h-11,22,22);
+  }
+}
+function displayMetrics(a) {
+  const age=Date.now()-sampled;
+  const stale=received && (Date.now()-received>2000 || age>2000);
+  $("metrics").classList.toggle("stale",!!stale);
+  $("metrics").textContent = a.preview_fps.toFixed(1)+" fps · "+Math.round(a.kbps)+" kb/s · "+
+    (!received ? "Waiting" : stale ? "Stale >2s" : age<0 ? "Check clocks" : age+" ms");
 }
 function displayCamera(a) {
-  $("actualZoom").textContent = a.zoom_factor.toFixed(2)+"×";
-  $("metrics").textContent = a.preview_fps.toFixed(1)+" fps · "+Math.round(a.kbps)+" kb/s";
-  $("focusLock").textContent = a.lock_focus_exposure ? "Unlock focus & exposure" : "Lock focus & exposure";
-  $("profile").disabled = !!state?.id;
-  $("saveProfile").textContent = "Save "+(a.mode==="baseball_card"?"Card":"Memorabilia")+" Profile";
+  $("actualZoom").textContent = a.zoom_factor.toFixed(2)+"× / max safe "+a.safe_zoom.toFixed(1)+"×";
+  displayMetrics(a);
+  $("focusLock").setAttribute("aria-pressed",a.lock_focus_exposure);
+  $("focusLock").textContent = a.lock_focus_exposure ? "Locked · Unlock focus & exposure" : "Lock focus & exposure";
+  markProfile("profile", a.framing_profile);
+  for (const button of $("profile").children) button.disabled=!a.framing_profile || awaiting;
+  $("saveProfile").textContent = "Save "+(profiles[a.framing_profile] || "profile");
   $("saveProfile").disabled = a.overlap || awaiting || !frame;
-  $("limits").textContent = "Device range "+a.min_zoom+"–"+a.max_zoom.toFixed(1)+"× · Safe up to "+a.safe_zoom.toFixed(1)+"×";
+  $("limits").textContent = (profiles[a.framing_profile] || "Update phone for profiles")+" · "+
+    (a.overlap ? "Retake" : a.needs_calibration ? "Uncalibrated" : "Check crop");
   document.querySelectorAll("[data-zoom]").forEach(b => {
-    b.disabled = +b.dataset.zoom<a.min_zoom || +b.dataset.zoom>a.max_zoom;
+    b.disabled = +b.dataset.zoom<a.min_zoom || +b.dataset.zoom>a.safe_zoom;
     b.title = b.disabled ? "Outside this camera’s zoom range" : "";
   });
   if (awaiting || Object.keys(changes).length || document.querySelector("#adjust input:active")) return;
-  $("zoom").min=a.min_zoom; $("zoom").max=a.max_zoom; $("zoom").value=a.zoom_factor;
-  $("profile").value=a.mode; $("inset").value=a.inset; $("edge").value=a.exclusion_edge; $("width").value=a.exclusion_width;
+  $("zoom").min=a.min_zoom; $("zoom").max=a.safe_zoom; $("zoom").value=a.zoom_factor;
+  $("inset").value=a.inset; $("edge").value=a.exclusion_edge; $("width").value=a.exclusion_width;
   edges.forEach((el,i)=>el.value=a.guide_rect[i]);
 }
+async function receiveFrames(ticket) {
+  let after="0";
+  while (ticket===generation) {
+    try {
+      const headers={"X-Intake-Token":sessionStorage.getItem("intakeToken"),"X-Preview-Lease":lease,"X-After-Frame":after};
+      const response=await fetch(cameraPath+"frame",{headers,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(2000)});
+      if (ticket!==generation) return;
+      if (response.status===204) continue;
+      if (!response.ok) {
+        await new Promise(resolve=>setTimeout(resolve,200));
+        continue;
+      }
+      const image=await createImageBitmap(await response.blob());
+      if (ticket!==generation) { image.close(); return; }
+      after=response.headers.get("X-Frame-ID");
+      received=Date.now();
+      sampled=Number(response.headers.get("X-Sampled-Ms")) || received;
+      frame?.close(); frame=image;
+      if (actual) { drawCamera(actual); displayMetrics(actual); }
+      if (!after) await new Promise(resolve=>setTimeout(resolve,300));
+    } catch {
+      await new Promise(resolve=>setTimeout(resolve,200));
+    }
+  }
+}
 function stopPreview(reason="Preview off") {
-  generation++; clearTimeout(streamTimer);
+  generation++; clearTimeout(streamTimer); frameLoop=null; sampled=received=0; $("metrics").textContent="";
   if (lease) request(cameraPath+"watch",{enabled:false,lease}).catch(()=>{});
   frame?.close(); frame=actual=lease=version=null; changes={}; awaiting=false; savedStatus="";
   $("liveShot").hidden=true; drawCamera(null); $("remoteGrid").hidden=true; $("adjust").disabled=true;
@@ -653,7 +778,7 @@ function stopPreview(reason="Preview off") {
 }
 async function stream(ticket) {
   try {
-    const adjusting = lease && !awaiting && Object.keys(changes).length;
+    const adjusting = lease && actual && !actual.busy && !awaiting && Object.keys(changes).length;
     const patch = changes;
     if (adjusting) changes={};
     const result = adjusting ? await request(cameraPath+"adjust",{lease,calibration_revision:version,changes:patch})
@@ -665,13 +790,12 @@ async function stream(ticket) {
     lease=result.lease; version=result.calibration_revision; awaiting=!!result.desired_camera_state;
     actual=result.actual_camera_state;
     if (adjusting && patch.action==="save") savedStatus="Profile saved";
-    $("adjust").disabled=!actual || actual.busy || !!state?.pending_capture || !!state?.unconfirmed;
-    if (result.frame_ready && actual) {
-      const response=await fetch(cameraPath+"frame",{headers:{"X-Intake-Token":sessionStorage.getItem("intakeToken"),"X-Preview-Lease":lease},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(2000)});
-      const image=response.ok ? await createImageBitmap(await response.blob()) : null;
-      if (ticket!==generation) {image?.close();return;}
-      frame?.close(); frame=image;
-    } else { frame?.close(); frame=null; }
+    $("adjust").disabled=!!changes.framing_profile || !actual || !!result.desired_camera_state?.framing_profile || actual.busy || !!state?.pending_capture || !!state?.unconfirmed;
+    if (!frameLoop) frameLoop=receiveFrames(ticket);
+    if (!actual || (received && Date.now()-received>2000)) {
+      frame?.close(); frame=null;
+      if (received) $("metrics").textContent="Stale >2s";
+    }
     drawCamera(actual);
     if (actual) displayCamera(actual);
     $("liveShot").disabled = $("capture").disabled || !frame || awaiting ||
@@ -683,7 +807,7 @@ async function stream(ticket) {
     if (ticket!==generation) return;
     stopPreview(error.message); return;
   }
-  streamTimer=setTimeout(()=>stream(ticket),300);
+  streamTimer=setTimeout(()=>stream(ticket),130);
 }
 $("togglePreview").onclick=()=>{
   if (!$("remoteGrid").hidden) return stopPreview();

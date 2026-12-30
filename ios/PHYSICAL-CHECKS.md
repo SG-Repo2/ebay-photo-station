@@ -1,4 +1,4 @@
-# Station camera acceptance · Slice B
+# Station camera acceptance · Slice B3
 
 Run these checks with Sean on a disposable station when physical testing is assigned.
 Use the README’s disposable setup with the updated server and controller, a fresh
@@ -11,21 +11,21 @@ bundle ID. Never uninstall to troubleshoot.
 1. Mount the camera phone, choose the final orientation, and keep the stage and
    tripod fixed. Pair the Bluetooth shutter only to this phone. Confirm the
    camera is using the rear wide lens and the torch stays off.
-2. While idle, open the viewfinder button. Pick **Card**, then **Memorabilia**
-   in a separate pass. During a session the Mac selects the mode. Each mode
-   stores a single calibration. Recalibrate after rotation or moving the rig.
+2. Compare the old card and memorabilia calibrations to Card and Portrait
+   on first load. While idle switch among Card, Portrait and Landscape on the
+   phone and in calibration. During a session verify the Mac selection wins.
+   Recalibrate after rotation or moving the rig.
 3. Try 1× and a higher enabled preset. Check that magnification changes, read
    the actual zoom, and record any unavailable presets. Tap the item to set
    the autofocus and exposure point. Let the camera settle.
-4. Align the dashed edges to the tape. Adjust **Inset** so the mint crop stays
-   inside the tape with visible background around the entire item. Choose the
+4. Align the dashed guide to the stage. Adjust **Inset** so the mint crop
+   includes background around the entire item. Choose the
    edge nearest the rig or wall and widen the red exclusion band. Deliberately
    overlap the crop and verify the red warning. Move clear, then save. If the
    rig covers the prop, move the rig and recalibrate. Do not clip the item.
-5. Relaunch, select each mode and verify the guide, inset, exclusion and zoom.
+5. Relaunch, select each profile and verify the guide, inset, exclusion and zoom.
    In session, tap the lock after focus settles and check focus and brightness
-   remain steady. Unlock and refocus. The lock resets on camera restart or a new
-   session. Controls depend on the hardware.
+   remain steady. Unlock and refocus. A new focus point should release the lock. Controls depend on the hardware.
 
 ## Capture and recover
 
@@ -68,12 +68,12 @@ Use an updated disposable server and matching phone build on a trusted private
 network. Set a fresh nonempty intake token on both. Preview and camera controls
 require the token even on loopback. HTTP is unencrypted. Keep the watcher off.
 Check pending recovery before switching servers. Use the tripod in its final
-position, the outer tape if present, and blank props. No inner tape is needed.
+position, blank props and no tape.
 
 1. Leave Station in the foreground. On the Mac open `/control`, enter the token
    and select **Show live camera**. Verify **Live on Mac** on the phone. Only
-   one tab controls preview. If the camera is idle, select Card. An active
-   session chooses its own mode. Reopen preview after changing sessions.
+   one tab controls preview. If the camera is idle, select Card. Start a session and verify
+   preview reconnects with the setup selection.
 2. From the laptop try 1×, 2× and 3× if enabled. For this mount start around
    3×. Compare the phone image and reported zoom with the laptop. **Max safe**
    uses the device’s video upscale threshold. Check actual still sharpness
@@ -83,9 +83,9 @@ position, the outer tape if present, and blank props. No inner tape is needed.
    release the lock. Let the lens settle and lock focus and exposure. Compare
    the point in portrait and landscape. Adjust all four dashed edges, inset and
    red exclusion strip. Verify red overlap warns and disables Save. Leave space
-   for the whole prop inside mint. Save Card Profile. Switch to Memorabilia
-   while idle, repeat and save separately. Reset loads defaults for inspection.
-   Save to persist them. Check both profiles after relaunch and verify rotation
+   for the whole prop inside mint. Save Card. Switch to Portrait and
+   Landscape, repeat and save separately. Reset loads defaults for inspection.
+   Save to persist them. Check all three profiles after relaunch and verify rotation
    prompts recalibration. The Mac mirrors the active phone profile in memory.
 4. Start a card. Enable preview and shoot front and back using only the shutter.
    Check exactly one thumbnail and advance per press. Compare the saved crop
@@ -102,6 +102,43 @@ position, the outer tape if present, and blank props. No inner tape is needed.
    ten-minute runs with preview off and on at fixed brightness and charge
    conditions. Use Xcode Instruments for app CPU and energy and record battery
    percentage change off charger. Note thermal state, latency, focus and any
-   missed shots. Repeat under Low Power Mode. Target about 3 fps normally,
-   with reduced cadence under thermal or power pressure. Treat simulator and
+   missed shots. Repeat under Low Power Mode. Sync the two clocks. Record typical and worst frame age.
+   Aim for 8–12 fps and typical age under 250 ms, ideally under 150 ms.
+   Check reduced cadence under heat, low power and slow Wi-Fi. Interrupt
+   the frame stream for over two seconds and check the stale warning. Resume
+   and verify the newest image appears with no backlog. Treat simulator and
    loopback numbers separately from physical results.
+
+### Synthetic timing reference
+
+On Mac loopback, headless Chrome generated 640 × 480 synthetic JPEGs at
+quality 0.5 for 8.1 seconds per run. A frame number encoded in the pixels
+linked the pre-encode timestamp to the first canvas draw of each distinct
+frame. Both runs used disposable intake and token authentication.
+
+| Controller and sender cadence | Distinct frames | Median age | 95th percentile |
+| --- | ---: | ---: | ---: |
+| B2 at 320 ms | 26 | 204 ms | 343 ms |
+| B3 at 100 ms | 80 | 13 ms | 18 ms |
+
+This single comparison includes browser JPEG encoding, HTTP relay, decode
+and drawing. It excludes camera acquisition, phone encoding, Wi-Fi and display
+scanout. Repeat the physical measurement above before accepting LAN latency.
+
+## B3 orientation pass
+
+1. Keep the mount fixed. On the laptop switch with buttons and 1/2/3, zoom
+   with +/− and nudge with arrows. Check that typing in SKU and Note is safe.
+   Watch both previews during a zoom ramp and at the cap. Verify guides,
+   actual zoom, lock, focus reticle and calibration status agree. Check that
+   reset and save affect only the selected profile.
+2. Shoot a portrait pressbook or still, a landscape press kit or open folder,
+   then a card front and back at saved zoom. Use blank stand-ins. Compare the
+   listing JPEG and retained original for each. Check upright text, correct
+   aspect, centered edges and even margin. Reject clipping, tripod, wall,
+   tape or contact lines. Record the framing review flag and any mismatch.
+3. Switch profiles within one session. Verify identical SKU, item type, slot
+   order, current slot and versions. Check one flash and one thumbnail update
+   per shutter or desktop upload. Retake, add a slot and repeat the recovery
+   test. Reopen the controller and verify the last media orientation and
+   the Card default on their respective next sessions.

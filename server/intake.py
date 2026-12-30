@@ -345,12 +345,16 @@ def sku_info(candidate=None):
 
 
 CAMERA = "/station/camera/"
+PROFILES = ("card", "memorabilia_portrait", "memorabilia_landscape")
+FRAME_CHANGED = threading.Condition(STATION_LOCK)
 FRAME_LIMIT = 384 * 1024
 
 
 def valid_adjustment(key, value):
     def number(n, lo, hi):
         return type(n) in (int, float) and lo <= n <= hi
+    if key == "framing_profile":
+        return value in PROFILES
     if key == "mode":
         return isinstance(value, str) and value in SLOTS
     if key == "zoom_factor":
@@ -376,6 +380,7 @@ class CameraRelay:
     """Volatile, single-controller lease. All calls run under STATION_LOCK."""
     def __init__(self):
         self.timer = None
+        self.frame_id = 0
         self.clear()
 
     def clear(self):
@@ -408,7 +413,16 @@ class CameraRelay:
             self.actual = self.desired = self.frame = None
             self.revision = secrets.token_hex(12)
 
-    def image(self, lease, data=None):
+    def latest(self, lease, after):
+        self.check()
+        if after is not None and lease and lease == self.lease and after == str(self.frame_id):
+            # Release the station lock while waiting. Never keep a per-viewer queue.
+            FRAME_CHANGED.wait_for(lambda: lease != self.lease or after != str(self.frame_id), 0.8)
+            if lease == self.lease and after == str(self.frame_id):
+                return 204, b""
+        return 200, self.image(lease)
+
+    def image(self, lease, data=None, sampled=None):
         self.check()
         if not self.lease or lease != self.lease:
             raise IntakeError(409, "preview disabled")
@@ -419,6 +433,9 @@ class CameraRelay:
         if not (data.startswith(b"\xff\xd8\xff") and b"\xff\xda" in data and data.endswith(b"\xff\xd9")):
             raise IntakeError(400, "invalid preview JPEG")
         self.frame = data
+        self.frame_id += 1
+        self.sampled = sampled or str(int(time.time()*1000))
+        FRAME_CHANGED.notify_all()
         self.frame_until = time.monotonic() + 2
         return {"ok": True}
 
@@ -458,6 +475,11 @@ class CameraRelay:
                 raise IntakeError(409, "wait for capture or calibration to finish")
             if current.get("id") and current["item_type"] != patch.get("mode", self.actual.get("mode")):
                 raise IntakeError(409, "mode follows the active session")
+            if "framing_profile" in patch:
+                if len(patch) != 1 or not self.actual.get("framing_profile"):
+                    raise IntakeError(409, "switch profiles separately on an updated phone")
+                if current.get("id"):
+                    station.set_profile(patch["framing_profile"])
             self.desired = patch
             self.revision = secrets.token_hex(12)
         else:
@@ -478,6 +500,7 @@ class Station:
         self.active = None
         self.camera = CameraRelay()
         self.requests = {}
+        self.last_media = None
         self.heartbeat = None
         for d in INTAKE.glob("station-*"):
             if not d.is_dir() or d.is_symlink() or not ID_RE.fullmatch(d.name):
@@ -489,6 +512,9 @@ class Station:
         if key in self.requests:
             raise IntakeError(409, "duplicate station request IDs need review")
         self.requests[key] = m["id"]
+        profile = m.get("framing_profile")
+        if profile in PROFILES[1:] and (not self.last_media or m["id"] > self.last_media[0]):
+            self.last_media = (m["id"], profile)
         if m["status"] == "capturing":
             if self.active:
                 raise IntakeError(409, "multiple active station sessions need review")
@@ -497,8 +523,10 @@ class Station:
     def state(self, m=None):
         connected = self.heartbeat is not None and time.monotonic() - self.heartbeat < 5
         if not m:
-            return {"id": None, "status": "idle", "camera_connected": connected}
+            return {"id": None, "status": "idle", "camera_connected": connected,
+                    **({"last_media_profile": self.last_media[1]} if self.last_media else {})}
         return {**m["station"], "id": m["id"], "status": m["status"],
+                **({"framing_profile": m["framing_profile"]} if "framing_profile" in m else {}),
                 "item_type": m["item_type"], "sku": m["sku"], "note": m["note"],
                 "uploaded_slots": [s for s in m["station"]["slots"] if s in m["photos"]],
                 "framing_review": {k: v["framing_review"] for k, v in m["photos"].items()
@@ -513,11 +541,25 @@ class Station:
         with session_lock(d):
             return self.state(read_manifest(d))
 
+    def set_profile(self, profile):
+        d = session_dir(self.active)
+        with session_lock(d):
+            m = read_manifest(d)
+            if m["station"]["unconfirmed"] or m["station"]["pending_capture"]:
+                raise IntakeError(409, "wait for capture")
+            m["framing_profile"] = profile
+            write_manifest(d, m)
+            if profile != "card":
+                self.last_media = (m["id"], profile)
+
     def create(self, data):
         kind, sku = data.get("item_type"), data.get("sku")
         note, key = data.get("note", ""), data.get("client_request_id")
         if not isinstance(kind, str) or kind not in SLOTS:
             raise IntakeError(400, "choose baseball_card or memorabilia")
+        profile = data.get("framing_profile")
+        if "framing_profile" in data and profile not in PROFILES:
+            raise IntakeError(400, "invalid framing profile")
         if not isinstance(sku, str):
             raise IntakeError(400, "enter a SKU such as AHA-0001")
         if not isinstance(note, str) or not isinstance(key, str) or not key.strip():
@@ -526,7 +568,7 @@ class Station:
             d = session_dir(self.requests[key])
             with session_lock(d):
                 m = read_manifest(d)
-                if (kind, sku, note) != (m["item_type"], m["sku"], m["note"]):
+                if (kind, sku, note, profile) != (m["item_type"], m["sku"], m["note"], m["station"].get("initial_profile")):
                     raise IntakeError(409, "request ID already used for different details")
                 return 200, self.state(m)
         if self.active:
@@ -540,7 +582,10 @@ class Station:
                    "slot_info": slot_info(kind, SLOTS[kind]), "skipped_slots": [],
                    "capture_seq": 0, "pending_capture": None, "upload_seq": 0,
                    "unconfirmed": None}
-        m = create_session("desktop", kind, note, sku=sku, station=station)
+        if profile:
+            station["initial_profile"] = profile
+        m = create_session("desktop", kind, note, sku=sku, station=station,
+                           **({"framing_profile": profile} if profile else {}))
         self.camera.clear()
         self.index(m)
         return 201, self.state(m)
@@ -671,12 +716,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if hasattr(self, "frame_headers"):
+            for key, value in self.frame_headers.items():
+                self.send_header(key, value)
         if self.path == "/control":
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; connect-src 'self'; img-src blob:; "
                              "style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
                              "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         self.send_header("Content-Length", str(len(body)))
+        if self.path == CAMERA + "frame":
+            # A viewer can close the tab while a long poll is sleeping.
+            with suppress(BrokenPipeError, ConnectionResetError):
+                self.end_headers()
+                if body:
+                    self.wfile.write(body)
+            return
         self.end_headers()
         self.wfile.write(body)
 
@@ -700,7 +755,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == CAMERA + "frame":
             with STATION_LOCK:
-                return 200, self.station().camera.image(self.headers.get("X-Preview-Lease"))
+                camera = self.station().camera
+                result = camera.latest(self.headers.get("X-Preview-Lease"), self.headers.get("X-After-Frame"))
+                if result[0] == 200:
+                    self.frame_headers = {"X-Frame-ID": str(camera.frame_id), "X-Sampled-Ms": camera.sampled}
+                return result
         if self.path == "/control":
             return 200, Path(__file__).with_name("control.html").read_bytes()
         if self.path == "/station/next-sku":
@@ -784,9 +843,12 @@ class Handler(BaseHTTPRequestHandler):
     @endpoint
     def do_PUT(self):
         if self.path == CAMERA + "frame":
+            sampled = self.headers.get("X-Sampled-Ms")
+            if sampled is not None and not re.fullmatch(r"[0-9]{13}", sampled):
+                raise IntakeError(400, "invalid preview timestamp")
             data = self.read_body(FRAME_LIMIT)
             with STATION_LOCK:
-                return 200, self.station().camera.image(self.headers.get("X-Preview-Lease"), data)
+                return 200, self.station().camera.image(self.headers.get("X-Preview-Lease"), data, sampled)
         match = PHOTO_ROUTE.fullmatch(self.path)
         if not match:
             raise IntakeError(404, "not found")

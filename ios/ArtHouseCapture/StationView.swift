@@ -158,6 +158,11 @@ struct StationView: View {
                 Text("\(sku)  ·  \(type == "baseball_card" ? "Baseball card" : "Memorabilia")")
                     .font(.headline.monospacedDigit())
             }
+            if inSession {
+                Text(camera.kind.title).font(.caption)
+            } else {
+                ProfilePicker(camera: camera)
+            }
             Text((station?.selected?.label ?? slot)?.uppercased() ?? (inSession ? "COMPLETE" : "IDLE"))
                 .font(.system(size: 62, weight: .black, design: .rounded))
                 .foregroundStyle(slot == nil ? .white : amber)
@@ -380,11 +385,8 @@ private struct Calibration: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Picker("Mode", selection: Binding(get: { camera.kind }, set: { camera.loadMode($0) })) {
-                        Text("Card").tag("baseball_card")
-                        Text("Memorabilia").tag("memorabilia")
-                    }.pickerStyle(.segmented).disabled(inSession)
-                    Text("Match dashes to tape. Keep the item inside mint with space on all sides. Red marks the rig or wall. Tap preview for focus and exposure.")
+                    if inSession { Text(camera.kind.title) } else { ProfilePicker(camera: camera) }
+                    Text("Align the dashed guide. Keep the item inside mint with space on all sides. Red marks the rig or wall. Tap preview for focus and exposure.")
                         .font(.footnote)
                     if p.overlap { Text("Move the crop clear of red before saving.").foregroundStyle(.red) }
                     if let issue = camera.controlIssue { Text(issue).foregroundStyle(.orange) }
@@ -393,7 +395,7 @@ private struct Calibration: View {
                         if camera.zoomRange.lowerBound < camera.zoomRange.upperBound {
                             Slider(value: binding(\.zoom), in: camera.zoomRange)
                         }
-                        Text("\(p.zoom, specifier: "%.2f")×").monospacedDigit()
+                        Text("\(p.zoom, specifier: "%.2f")× / max \(camera.zoomRange.upperBound, specifier: "%.1f")×").monospacedDigit()
                     }
                     HStack {
                         ForEach([1.0, 1.5, 2, 3], id: \.self) { zoom in
@@ -410,9 +412,22 @@ private struct Calibration: View {
                         ForEach(Framing.Edge.allCases, id: \.self) { Text($0.rawValue.capitalized) }
                     }.pickerStyle(.segmented)
                     slider("Rig", \.exclusion, 0...0.85)
-                    Button("Reset this mode to defaults") { camera.apply(.preset(camera.kind)) }
+                    Button("Reset this profile to defaults") { camera.apply(.preset(camera.kind)) }
                 }
             }
         }.padding().frame(maxHeight: 350)
+    }
+}
+
+private struct ProfilePicker: View {
+    @ObservedObject var camera: CameraCapture
+
+    var body: some View {
+        Picker("Framing profile", selection: Binding(get: { camera.kind }, set: { camera.loadMode($0) })) {
+            ForEach(FramingProfile.allCases, id: \.self) { profile in
+                Text(profile == .card ? "Card" : profile == .portrait ? "Portrait" : "Landscape")
+                    .accessibilityLabel(profile.title).tag(profile)
+            }
+        }.pickerStyle(.segmented)
     }
 }

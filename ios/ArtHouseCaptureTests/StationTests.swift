@@ -426,6 +426,10 @@ extension StationTests {
             try StationState.decode(JSONSerialization.data(withJSONObject: body))
         }
         XCTAssertNil(try decode().currentSlot)
+        XCTAssertNil(try decode().framingProfile)
+        body["framing_profile"] = "memorabilia_landscape"
+        XCTAssertEqual(try decode().framingProfile, .landscape)
+        XCTAssertEqual(try decode().itemType, "baseball_card")
         body["current_slot"] = "serial"
         XCTAssertThrowsError(try decode())
         body["current_slot"] = "detail_2"
@@ -438,6 +442,57 @@ extension StationTests {
         body["slot_info"] = unsafe
         body["slots"] = Array(names.dropLast()) + ["../file"]
         XCTAssertThrowsError(try decode())
+    }
+
+    func testProfileMigrationAndIndependentReset() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let old = Framing(left: 0.15, margin: 0.04, edge: .top, exclusion: 0.06, zoom: 2.8,
+                          focus: CGPoint(x: 0.3, y: 0.6), calibratedAngle: 90)
+        let bytes = try JSONEncoder().encode(old)
+        defaults.set(bytes, forKey: "framing.v1.memorabilia")
+        defaults.set(bytes, forKey: "framing.v1.baseball_card")
+        XCTAssertEqual(Framing.load(.card, from: defaults), old)
+        XCTAssertEqual(Framing.load(.portrait, from: defaults), old)
+        XCTAssertEqual(Framing.load(.landscape, from: defaults), .preset(.landscape))
+        old.save(.landscape, to: defaults)
+        Framing.preset(.portrait).save(.portrait, to: defaults)
+        XCTAssertEqual(Framing.load(.portrait, from: defaults), .preset(.portrait))
+        XCTAssertEqual(Framing.load(.landscape, from: defaults), old)
+        XCTAssertEqual(Framing.load(.card, from: defaults), old)
+        XCTAssertEqual(defaults.data(forKey: "framing.v1.memorabilia"), bytes)
+        defaults.set(FramingProfile.landscape.rawValue, forKey: "lastMediaProfile")
+        XCTAssertEqual(FramingProfile.preferred(for: "memorabilia", defaults: defaults), .landscape)
+        XCTAssertEqual(FramingProfile.preferred(for: "baseball_card", defaults: defaults), .card)
+    }
+
+    @MainActor func testThreeListingShapesExcludeSyntheticRigBorder() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 800), format: format).image { c in
+            UIColor.red.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 600, height: 800))
+            UIColor.white.setFill()
+            c.fill(CGRect(x: 60, y: 80, width: 480, height: 640))
+            UIColor.black.setFill()
+            c.fill(CGRect(x: 200, y: 300, width: 200, height: 200))
+        }
+        let original = try XCTUnwrap(image.jpegData(compressionQuality: 1))
+        for kind in FramingProfile.allCases {
+            let p = Framing.preset(kind)
+            XCTAssertFalse(p.overlap)
+            let crop = try XCTUnwrap(UIImage(data: p.listing(original)))
+            XCTAssertEqual(crop.imageOrientation, .up)
+            XCTAssertEqual(crop.size, p.pixels(width: 600, height: 800).size)
+            XCTAssertEqual(crop.size.width > crop.size.height, kind == .landscape)
+            let context = try XCTUnwrap(CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8,
+                bytesPerRow: 128, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(try XCTUnwrap(crop.cgImage), in: CGRect(x: 0, y: 0, width: 32, height: 32))
+            let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            for i in 0..<1024 where i < 32 || i >= 992 || i % 32 == 0 || i % 32 == 31 {
+                XCTAssertGreaterThan(pixels[i*4+1], 230)
+            }
+            XCTAssertLessThan(pixels[(16*32+16)*4+1], 20)
+        }
     }
 
     func testGuideBoundsMarginExclusionZoomAndModePersistence() throws {
@@ -453,9 +508,9 @@ extension StationTests {
         p.focus = CGPoint(x: 0.35, y: 0.6)
         p.calibratedAngle = 90
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-        p.save("baseball_card", to: defaults)
-        XCTAssertEqual(Framing.load("baseball_card", from: defaults), p)
-        XCTAssertEqual(Framing.load("memorabilia", from: defaults), Framing.preset("memorabilia"))
+        p.save(.card, to: defaults)
+        XCTAssertEqual(Framing.load(.card, from: defaults), p)
+        XCTAssertEqual(Framing.load(.portrait, from: defaults), Framing.preset(.portrait))
         var shot = Shot(id: "station-test", slot: "front", previousUpload: 0, framing: p, angle: 90)
         XCTAssertEqual(shot.review, "check")
         shot.angle = 0
@@ -499,7 +554,7 @@ extension StationTests {
         let shot = try XCTUnwrap(journal.pending)
         let uploaded = try XCTUnwrap(f.mac.uploads.first?.data)
         XCTAssertEqual(UIImage(data: uploaded)?.size, CGSize(width: 200, height: 200))
-        f.camera.profile = .preset("memorabilia")
+        f.camera.profile = .preset(.portrait)
         f.mac.failPut = false
         await f.launch().cycle(f.mac)
         XCTAssertEqual(f.mac.uploads.map(\.data), [uploaded, uploaded])
@@ -568,9 +623,9 @@ extension StationTests {
     func testRemoteCalibrationAndFocusMapping() throws {
         let raw = #"{"zoom_factor":3,"guide_rect":[0.2,0.25,0.7,0.8],"inset":0.03,"exclusion_edge":"left","exclusion_width":0.23,"focus_point":[0.2,0.7]}"#
         let patch = try JSONDecoder().decode(CameraPatch.self, from: Data(raw.utf8))
-        var card = Framing.preset("baseball_card")
+        var card = Framing.preset(.card)
         card.calibratedAngle = 90
-        let result = try patch.updated(card, kind: "baseball_card", angle: 90, range: 1...2)
+        let result = try patch.updated(card, kind: .card, angle: 90, range: 1...2)
         XCTAssertEqual(result.zoom, 2)
         XCTAssertEqual(result.focus.x, 0.7, accuracy: 0.001)
         XCTAssertEqual(result.focus.y, 0.8, accuracy: 0.001)
@@ -578,10 +633,10 @@ extension StationTests {
         XCTAssertNil(result.calibratedAngle)
         XCTAssertEqual(result.margin, 0.03)
         XCTAssertEqual(CameraPatch.sensorPoint(CGPoint(x: 0, y: 1), angle: 270), .zero)
-        XCTAssertThrowsError(try CameraPatch(guide_rect: [1]).updated(card, kind: "baseball_card",
+        XCTAssertThrowsError(try CameraPatch(guide_rect: [1]).updated(card, kind: .card,
                                                                    angle: 0, range: 1...2))
-        let reset = try CameraPatch(action: "reset").updated(result, kind: "memorabilia", angle: 0, range: 1...3)
-        XCTAssertEqual(reset, .preset("memorabilia"))
+        let reset = try CameraPatch(action: "reset").updated(result, kind: .portrait, angle: 0, range: 1...3)
+        XCTAssertEqual(reset, .preset(.portrait))
     }
 
     func testPreviewJPEGSizeAndOrientation() throws {

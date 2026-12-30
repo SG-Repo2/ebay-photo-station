@@ -2,6 +2,25 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+enum FramingProfile: String, Codable, CaseIterable {
+    case card
+    case portrait = "memorabilia_portrait"
+    case landscape = "memorabilia_landscape"
+
+    var title: String {
+        switch self {
+        case .card: return "Card"
+        case .portrait: return "Memorabilia Portrait"
+        case .landscape: return "Memorabilia Landscape"
+        }
+    }
+
+    static func preferred(for type: String, defaults: UserDefaults = .standard) -> Self {
+        if type == "baseball_card" { return .card }
+        return defaults.string(forKey: "lastMediaProfile") == landscape.rawValue ? .landscape : .portrait
+    }
+}
+
 // Coordinates are fractions of the upright photo, independent of screen letterboxing.
 struct Framing: Codable, Equatable {
     enum Edge: String, Codable, CaseIterable { case left, right, top, bottom }
@@ -16,18 +35,27 @@ struct Framing: Codable, Equatable {
     var focus = CGPoint(x: 0.5, y: 0.5)
     var calibratedAngle: CGFloat?
 
-    static func preset(_ kind: String) -> Self {
-        kind == "baseball_card" ? Self(left: 0.16, right: 0.84, top: 0.14, bottom: 0.86, zoom: 1.5) : Self()
+    static func preset(_ kind: FramingProfile) -> Self {
+        switch kind {
+        case .card: return Self(left: 0.16, right: 0.84, top: 0.14, bottom: 0.86, zoom: 1.5)
+        case .portrait: return Self()
+        case .landscape: return Self(left: 0.10, right: 0.90, top: 0.28, bottom: 0.72)
+        }
     }
 
-    static func load(_ kind: String, from defaults: UserDefaults = .standard) -> Self {
-        guard let data = defaults.data(forKey: "framing.v1." + kind),
+    static func load(_ kind: FramingProfile, from defaults: UserDefaults = .standard) -> Self {
+        let key = "framing.v2." + kind.rawValue
+        if let data = defaults.data(forKey: key),
+           let value = try? JSONDecoder().decode(Self.self, from: data) { return value.normalized }
+        let legacy = kind == .card ? "baseball_card" : "memorabilia"
+        guard kind != .landscape, let data = defaults.data(forKey: "framing.v1." + legacy),
               let value = try? JSONDecoder().decode(Self.self, from: data) else { return preset(kind) }
+        defaults.set(data, forKey: key)
         return value.normalized
     }
 
-    func save(_ kind: String, to defaults: UserDefaults = .standard) {
-        defaults.set(try? JSONEncoder().encode(normalized), forKey: "framing.v1." + kind)
+    func save(_ kind: FramingProfile, to defaults: UserDefaults = .standard) {
+        defaults.set(try? JSONEncoder().encode(normalized), forKey: "framing.v2." + kind.rawValue)
     }
 
     var normalized: Self {
@@ -94,6 +122,7 @@ enum FramingError: LocalizedError {
 // point of interest stays in native landscape coordinates.
 struct CameraPatch: Codable, Equatable {
     var mode: String?
+    var framing_profile: FramingProfile?
     var zoom_factor: CGFloat?
     var guide_rect: [CGFloat]?
     var inset: CGFloat?
@@ -112,7 +141,7 @@ struct CameraPatch: Codable, Equatable {
         }
     }
 
-    func updated(_ current: Framing, kind: String, angle: CGFloat,
+    func updated(_ current: Framing, kind: FramingProfile, angle: CGFloat,
                  range: ClosedRange<CGFloat>) throws -> Framing {
         if action == "reset" { return .preset(kind) }
         var p = current

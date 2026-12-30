@@ -57,6 +57,7 @@ struct StationState: Decodable, Equatable {
         let required: Bool
         let extra: Bool
     }
+    var framingProfile: FramingProfile? = nil
     var slotInfo: [Slot]? = nil
     var skippedSlots: [String]? = nil
     var selected: Slot? { slotInfo?.first { $0.name == currentSlot } }
@@ -196,11 +197,12 @@ struct StationAPI: StationService {
 
     func request(_ method: String, _ path: String, body: Data? = nil,
                  contentType: String = "application/json", command: Int? = nil, review: String? = nil,
-                 lease: String? = nil) async throws -> Data {
+                 lease: String? = nil, sampled: Int64? = nil) async throws -> Data {
         var request = URLRequest(url: settings.base.appendingPathComponent(path))
         request.httpMethod = method
         request.httpBody = body
         request.timeoutInterval = lease != nil ? 2 : method == "PUT" ? 20 : 4
+        if let sampled { request.setValue(String(sampled), forHTTPHeaderField: "X-Sampled-Ms") }
         if let lease { request.setValue(lease, forHTTPHeaderField: "X-Preview-Lease") }
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         if !settings.token.isEmpty {
@@ -303,6 +305,8 @@ struct StationAPI: StationService {
 }
 
 struct CameraReport: Encodable {
+    let framing_profile: FramingProfile
+    let focus_point: [CGFloat]
     let mode: String
     let zoom_factor, min_zoom, max_zoom, safe_zoom: CGFloat
     let lock_focus_exposure: Bool
@@ -332,8 +336,8 @@ extension StationAPI {
         return try JSONDecoder().decode(CameraReply.self, from: data)
     }
 
-    func streamFrame(_ data: Data, lease: String) async throws {
+    func streamFrame(_ data: Data, lease: String, sampled: Int64? = nil) async throws {
         _ = try await request("PUT", "station/camera/frame", body: data,
-                              contentType: "image/jpeg", lease: lease)
+                              contentType: "image/jpeg", lease: lease, sampled: sampled)
     }
 }

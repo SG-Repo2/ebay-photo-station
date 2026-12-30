@@ -222,6 +222,60 @@ class DesktopTests(unittest.TestCase):
             self.call("GET", "/station/camera/frame", status=status)
             self.call("PUT", "/station/camera/frame", FRONT, status)
 
+    def test_last_media_survives_card_and_restart(self):
+        self.create(item_type="memorabilia", framing_profile="memorabilia_landscape")
+        self.action("abandon", confirm=True)
+        self.create(client_request_id="second", framing_profile="card")
+        self.action("abandon", confirm=True)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.state()["last_media_profile"], "memorabilia_landscape")
+
+    def test_profile_switch_preserves_session_and_replay(self):
+        self.create(400, framing_profile="unknown")
+        initial = self.create(framing_profile="card")
+        intake.TOKEN = "fixture"
+        auth = {"X-Intake-Token": intake.TOKEN}
+        root = "/station/camera/"
+        watch = self.call("POST", root+"watch", {"enabled": True}, **auth)
+        lease = watch["lease"]
+        report = dict(lease=lease, actual_camera_state=dict(mode="baseball_card", framing_profile="card"))
+        self.call("POST", root+"report", report, **auth)
+        cmd = dict(lease=lease, calibration_revision=watch["calibration_revision"],
+                   changes={"framing_profile": "memorabilia_landscape"})
+        result = self.call("POST", root+"adjust", cmd, **auth)
+        self.assertEqual(result["desired_camera_state"], cmd["changes"])
+        expected = {**initial, **cmd["changes"]}
+        self.assertEqual(self.call("GET", "/station", **auth), expected)
+        self.call("POST", root+"report", {**report, "applied": result["calibration_revision"]}, **auth)
+        self.call("POST", self.base+"/capture", {}, **auth)
+        self.call("POST", root+"adjust", dict(lease=lease, calibration_revision=result["calibration_revision"],
+                                             changes={"framing_profile": "card"}), 409, **auth)
+        self.stop_server()
+        self.start_server()
+        intake.TOKEN = ""
+        self.assertEqual(self.state()["framing_profile"], "memorabilia_landscape")
+        self.assertEqual(self.create(200, framing_profile="card"), self.state())
+        self.create(409, framing_profile="memorabilia_portrait")
+
+    def test_preview_long_poll_latest_and_timestamp(self):
+        intake.TOKEN = "fixture"
+        auth = {"X-Intake-Token": intake.TOKEN}
+        root = "/station/camera/"
+        watch = self.call("POST", root+"watch", {"enabled": True}, **auth)
+        headers = {**auth, "X-Preview-Lease": watch["lease"]}
+        self.call("PUT", root+"frame", FRONT, 400, **headers, **{"X-Sampled-Ms": "bad"})
+        self.call("PUT", root+"frame", FRONT, **headers)
+        conn = http.client.HTTPConnection(*self.server.server_address, timeout=2)
+        self.addCleanup(conn.close)
+        conn.request("GET", root+"frame", headers={**headers, "X-After-Frame": "1"})
+        self.call("PUT", root+"frame", BACK, **headers, **{"X-Sampled-Ms": "1798000000000"})
+        response = conn.getresponse()
+        self.assertEqual(response.getheader("X-Sampled-Ms"), "1798000000000")
+        self.assertEqual(response.getheader("X-Frame-ID"), "2")
+        self.assertEqual(response.read(), BACK)
+        self.assertEqual(self.call("GET", root+"frame", status=204, **headers, **{"X-After-Frame": "2"}), b"")
+
     def test_preview_relay_and_capture(self):
         self.create()
         intake.TOKEN = "fixture"

@@ -123,6 +123,41 @@ firewall asks about incoming connections, Sean handles that prompt. Stop the
 test server with Ctrl-C and run `unset INTAKE_TOKEN` when finished. Keep
 disposable data separate from the repository and live inventory.
 
+### Framing and live preview
+
+Choose the item type for the slot list, then select **Card**, **Memorabilia
+Portrait** or **Memorabilia Landscape** for framing. Card items default to Card.
+Memorabilia recalls the last media orientation in this tab and uses station
+history in a fresh tab. An explicit override changes only framing. The Mac
+stores optional `framing_profile` metadata and keeps `item_type` unchanged.
+Older sessions without the field still work.
+
+Use **Show live camera** with a configured token on both devices. One tab at
+a time can control the camera. The phone also offers profile selection when
+idle. During a session the Mac chooses the profile. From the Mac use **1/2/3**
+in the order above, **+/−** to zoom and arrows to move the dashed guide.
+Shortcuts leave text fields alone. Wait for the reported zoom to settle.
+The maximum uses the camera format’s upscale threshold and device limits.
+Check sharpness on the saved shot. Click the image to focus and meter, then
+lock after settling. A different focus point releases the lock.
+
+Keep all edges inside mint with a little background and clear of the red
+exclusion band. **Save** stores the current profile on the phone. **Reset**
+loads just that profile’s defaults for inspection. Save before switching if
+you want to keep edits. The phone copies legacy card and memorabilia settings
+to Card and Portrait on first load, preserving both old keys. Landscape starts
+with a wide guide for a portrait-mounted phone. Profiles change crop geometry,
+not phone rotation. Check the [physical checklist](ios/PHYSICAL-CHECKS.md)
+before relying on a new setup.
+
+The camera sends one preview JPEG at a time, targeting 10 fps at 640 pixels
+wide, dropping to 480 and about 3 fps under heat, low power or slow uploads.
+The Mac holds only the latest frame in memory. Browser reads long-poll for
+a newer frame. The panel shows phone upload fps and approximate frame age
+from phone sampling through browser decode. Sync both clocks first. A stalled
+frame clears after two seconds. Capture and upload take priority. The flash
+indicates a new upload and the thumbnail shows the actual listing crop.
+
 ### Physical station test
 
 Use a blank card or non-inventory prop and disposable SKUs only.
@@ -194,9 +229,9 @@ Only one station manifest may be `capturing`. Legacy uploads remain independent.
 | Request | Behavior |
 |---|---|
 | `GET /station` | Poll about once per second. Idle returns a null `id`. Active responses include `status`, `item_type`, `sku`, `note`, `slots`, `current_slot`, `uploaded_slots`, per-slot `versions`, `capture_seq`, `pending_capture`, `upload_seq`, `unconfirmed` and `camera_connected`. |
-| `POST /station/sessions` | Send `item_type`, `sku`, optional `note` and a unique nonempty `client_request_id`. First create returns 201. Replaying identical details returns the original session with 200, even after finish. A changed payload for that ID, a conflicting active session or reused completed SKU returns 409. |
+| `POST /station/sessions` | Send `item_type`, `sku`, optional `framing_profile` (`card`, `memorabilia_portrait` or `memorabilia_landscape`), optional `note` and a unique nonempty `client_request_id`. First create returns 201. Replaying identical details returns the original session with 200, even after finish. A changed payload for that ID, a conflicting active session or reused completed SKU returns 409. |
 | `POST /station/camera/heartbeat` | Send `{}` every couple seconds. Connection status expires after five seconds or restart. No device identity is stored. |
-| `GET /sessions/<id>/photos/<slot>` | Read the original JPEG for a manifest-backed slot. The browser scales it for thumbnails and refreshes on version changes. |
+| `GET /sessions/<id>/photos/<slot>` | Read the uploaded listing JPEG for a Station slot. The browser scales it for thumbnails and refreshes on version changes. |
 
 Use these POST actions under `/station/sessions/<id>/`.
 

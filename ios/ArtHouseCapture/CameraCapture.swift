@@ -27,8 +27,15 @@ final class CameraCapture: ObservableObject, StationCamera {
     @Published private(set) var ready = false
     @Published private(set) var problem: CameraProblem?
     var session: AVCaptureSession { driver.session }
-    @Published private(set) var kind = "baseball_card"
-    @Published private(set) var profile = Framing.load("baseball_card")
+    @Published private(set) var kind = FramingProfile.card {
+        didSet {
+            if kind != .card { UserDefaults.standard.set(kind.rawValue, forKey: "lastMediaProfile") }
+        }
+    }
+    private var previewLease: String?
+    private var fps = 0.0, kbps = 0.0
+    private var videoIssue: String?
+    @Published private(set) var profile = Framing.load(.card)
     @Published private(set) var zoomRange: ClosedRange<CGFloat> = 1...1
     @Published private(set) var locked = false
     @Published private(set) var streaming = false
@@ -41,15 +48,17 @@ final class CameraCapture: ObservableObject, StationCamera {
         .compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }) }
 
     func prepare(_ state: StationState) {
-        guard sessionID != state.id || !stationMode else { return }
+        let selected = state.framingProfile ?? state.itemType.map { FramingProfile.preferred(for: $0) } ?? kind
+        guard sessionID != state.id || !stationMode || (state.id != nil && selected != kind) else { return }
         sessionID = state.id
-        loadMode(state.itemType ?? kind)
+        loadMode(selected)
     }
 
-    func loadMode(_ type: String) {
+    func loadMode(_ type: FramingProfile) {
         stationMode = true
         kind = type
-        apply(Framing.load(type))
+        let next = Framing.load(type)
+        apply(next, lock: locked && next.focus == profile.focus)
     }
 
     func framing(for state: StationState) -> Framing? { profile }
@@ -69,7 +78,19 @@ final class CameraCapture: ObservableObject, StationCamera {
         let snapshot = profile
         Task {
             guard token == adjustment else { return }
-            let result = await driver.apply(snapshot, lock: lock)
+            var result = await driver.apply(snapshot, lock: lock)
+            if result == nil {
+                result = "Zoom did not settle. Check framing."
+                for _ in 0..<60 {
+                    guard token == adjustment else { return }
+                    let hardware = await driver.readControls()
+                    if !hardware.ramping && abs(hardware.zoom - snapshot.zoom) < 0.01 {
+                        result = nil
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(35))
+                }
+            }
             guard token == adjustment else { return }
             adjusting = false
             controlIssue = result
@@ -203,17 +224,17 @@ private final class PhotoDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
     private let video = AVCaptureVideoDataOutput()
     private var detachAfterPhoto = false
 
-    func readControls() async -> (zoom: CGFloat, safe: CGFloat, locked: Bool) {
+    func readControls() async -> (zoom: CGFloat, safe: CGFloat, locked: Bool, ramping: Bool) {
         await withCheckedContinuation { reply in
             queue.async {
                 guard let device = (self.session.inputs.first as? AVCaptureDeviceInput)?.device else {
-                    reply.resume(returning: (1, 1, false))
+                    reply.resume(returning: (1, 1, false, false))
                     return
                 }
                 let safe = min(device.maxAvailableVideoZoomFactor,
                                max(device.minAvailableVideoZoomFactor, device.activeFormat.videoZoomFactorUpscaleThreshold))
                 reply.resume(returning: (device.videoZoomFactor, safe,
-                                         device.focusMode == .locked && device.exposureMode == .locked))
+                                         device.focusMode == .locked && device.exposureMode == .locked, device.isRampingVideoZoom))
             }
         }
     }
@@ -259,7 +280,9 @@ private final class PhotoDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
             queue.async {
                 guard let device = (self.session.inputs.first as? AVCaptureDeviceInput)?.device
                 else { reply.resume(returning: 1...1); return }
-                reply.resume(returning: device.minAvailableVideoZoomFactor...device.maxAvailableVideoZoomFactor)
+                let minimum = device.minAvailableVideoZoomFactor
+                let safe = max(minimum, device.activeFormat.videoZoomFactorUpscaleThreshold)
+                reply.resume(returning: minimum...min(safe, device.maxAvailableVideoZoomFactor))
             }
         }
     }
@@ -273,7 +296,10 @@ private final class PhotoDriver: NSObject, AVCapturePhotoCaptureDelegate, @unche
                     return
                 }
                 defer { device.unlockForConfiguration() }
-                device.videoZoomFactor = profile.zoom(in: device.minAvailableVideoZoomFactor...device.maxAvailableVideoZoomFactor)
+                if device.isRampingVideoZoom { device.cancelVideoZoomRamp() }
+                if abs(device.videoZoomFactor - profile.zoom) > 0.001 {
+                    device.ramp(toVideoZoomFactor: profile.zoom, withRate: 4)
+                }
                 if lock {
                     guard device.isFocusModeSupported(.locked), device.isExposureModeSupported(.locked)
                     else { reply.resume(returning: "Focus or exposure lock unavailable."); return }
@@ -457,14 +483,14 @@ struct CameraPreview: UIViewRepresentable {
 private final class StageSampler: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "ArtHouseCapture.preview", qos: .utility)
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private var request: (id: UUID, angle: CGFloat, reply: CheckedContinuation<Data?, Never>)?
+    private var request: (id: UUID, angle: CGFloat, reduced: Bool, reply: CheckedContinuation<(Data, Int64)?, Never>)?
 
-    func sample(angle: CGFloat) async -> Data? {
+    func sample(angle: CGFloat, reduced: Bool) async -> (Data, Int64)? {
         await withCheckedContinuation { reply in
             queue.async {
                 let id = UUID()
                 self.request?.reply.resume(returning: nil)
-                self.request = (id, angle, reply)
+                self.request = (id, angle, reduced, reply)
                 self.queue.asyncAfter(deadline: .now() + .milliseconds(180)) {
                     guard self.request?.id == id else { return }
                     self.request?.reply.resume(returning: nil)
@@ -485,13 +511,14 @@ private final class StageSampler: NSObject, AVCaptureVideoDataOutputSampleBuffer
                        from connection: AVCaptureConnection) {
         guard let sample = request, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         request = nil
-        let jpeg = PreviewJPEG.encode(CIImage(cvPixelBuffer: buffer), angle: sample.angle, context: context)
-        sample.reply.resume(returning: jpeg)
+        let sampled = Int64(Date().timeIntervalSince1970 * 1000)
+        let jpeg = PreviewJPEG.encode(CIImage(cvPixelBuffer: buffer), angle: sample.angle, context: context, reduced: sample.reduced)
+        sample.reply.resume(returning: jpeg.map { ($0, sampled) })
     }
 }
 
 enum PreviewJPEG {
-    static func encode(_ source: CIImage, angle: CGFloat, context: CIContext) -> Data? {
+    static func encode(_ source: CIImage, angle: CGFloat, context: CIContext, reduced: Bool = false) -> Data? {
         let orientation: CGImagePropertyOrientation
         switch angle {
         case 90: orientation = .right
@@ -500,27 +527,29 @@ enum PreviewJPEG {
         default: orientation = .up
         }
         let upright = source.oriented(orientation)
-        let scale = min(1, 640 / upright.extent.width)
+        let scale = min(1, (reduced ? 480 : 640) / upright.extent.width)
         let image = upright.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         return context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(),
-            options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.5])
+            options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): reduced ? 0.38 : 0.5])
     }
 }
 
 extension CameraCapture {
     private func applyRemote(_ patch: CameraPatch, engine: StationEngine) async throws {
-        let type = patch.mode ?? kind
-        guard !engine.cameraBusy, ["baseball_card", "memorabilia"].contains(type),
-              engine.state?.itemType == nil || engine.state?.itemType == type,
+        let type = patch.framing_profile ?? patch.mode.map { FramingProfile.preferred(for: $0) } ?? kind
+        if patch.framing_profile == kind { return }
+        guard !engine.cameraBusy,
               engine.state?.id == sessionID else { throw StationError.conflict }
         let base = type == kind ? profile : Framing.load(type)
         let next = try patch.updated(base, kind: type, angle: angle, range: zoomRange)
-        let lock = patch.lock_focus_exposure ?? (type == kind && patch.action != "reset" && locked)
+        let lock = patch.lock_focus_exposure ?? (next.focus == profile.focus && patch.action != "reset" && locked)
         let orientation = angle
         if type != kind || next.zoom != profile.zoom || patch.focus_point != nil ||
             next.focus != profile.focus || lock != locked || controlIssue != nil {
             kind = type
             apply(next, lock: lock)
+            // Keep reporting live hardware zoom and the new guide during a ramp.
+            if patch.action != "save" { return }
             let token = adjustment
             while adjusting && token == adjustment { try await Task.sleep(for: .milliseconds(10)) }
             try Task.checkCancellation()
@@ -536,13 +565,46 @@ extension CameraCapture {
         }
     }
 
+    // A single in-flight upload. Sample only when ready to send again.
+    private func sendFrames(_ api: StationAPI, engine: StationEngine) async {
+        var frames = 0, bytes = 0
+        var start = ProcessInfo.processInfo.systemUptime
+        var slowUntil = 0.0
+        while !Task.isCancelled {
+            let cycle = ProcessInfo.processInfo.systemUptime
+            let reduced = ProcessInfo.processInfo.thermalState != .nominal ||
+                ProcessInfo.processInfo.isLowPowerModeEnabled || cycle < slowUntil
+            if let ticket = previewLease, ready, !engine.previewPaused {
+                if await driver.enablePreview() {
+                    videoIssue = nil
+                    if let (jpeg, sampled) = await driver.sampler.sample(angle: angle, reduced: reduced),
+                       !engine.previewPaused, ticket == previewLease, !Task.isCancelled {
+                        do {
+                            try await api.streamFrame(jpeg, lease: ticket, sampled: sampled)
+                            frames += 1
+                            bytes += jpeg.count
+                        } catch { slowUntil = cycle + 4 }
+                    }
+                } else { videoIssue = "Video preview unavailable. Still captures remain available." }
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - cycle > 0.15 { slowUntil = now + 4 }
+            if now - start >= 2 {
+                fps = Double(frames)/(now-start)
+                kbps = Double(bytes)*0.008/(now-start)
+                start = now; frames = 0; bytes = 0
+            }
+            let period = previewLease == nil || videoIssue != nil ? 0.5 : reduced ? 0.35 : 0.1
+            try? await Task.sleep(for: .seconds(max(0.005, period - (now-cycle))))
+        }
+    }
+
     func remote(address: String, engine: StationEngine) async {
         guard let settings = try? IntakeSettings.load(address), !settings.token.isEmpty else { return }
         let api = StationAPI(settings: settings)
         var lease: String?, applied: String?, issue: String?
-        var frames = 0, bytes = 0, fps = 0.0, kbps = 0.0
-        var start = ProcessInfo.processInfo.systemUptime
-        defer { streaming = false; driver.endPreview() }
+        async let sender: Void = sendFrames(api, engine: engine)
+        defer { previewLease = nil; streaming = false; driver.endPreview() }
         while !Task.isCancelled {
             let cycle = ProcessInfo.processInfo.systemUptime
             do {
@@ -550,12 +612,14 @@ extension CameraCapture {
                 if lease != nil, ready {
                     let hardware = await driver.readControls()
                     let p = profile
-                    report = CameraReport(mode: kind, zoom_factor: hardware.zoom, min_zoom: zoomRange.lowerBound,
+                    let focus = CameraPatch.sensorPoint(p.focus, angle: 360 - angle)
+                    report = CameraReport(framing_profile: kind, focus_point: [focus.x, focus.y],
+                        mode: engine.state?.itemType ?? (kind == .card ? "baseball_card" : "memorabilia"), zoom_factor: hardware.zoom, min_zoom: zoomRange.lowerBound,
                         max_zoom: zoomRange.upperBound, safe_zoom: hardware.safe,
                         lock_focus_exposure: hardware.locked, guide_rect: [p.left,p.top,p.right,p.bottom],
                         inset: p.margin, exclusion_edge: p.edge, exclusion_width: p.exclusion,
                         needs_calibration: p.calibratedAngle != angle, overlap: p.overlap, busy: engine.cameraBusy,
-                        preview_fps: fps, kbps: kbps, error: issue ?? controlIssue)
+                        preview_fps: fps, kbps: kbps, error: issue ?? controlIssue ?? videoIssue)
                 }
                 let response = try await api.report(report, lease: lease, applied: applied)
                 try Task.checkCancellation()
@@ -564,8 +628,7 @@ extension CameraCapture {
                         lease = ticket
                         applied = nil
                         issue = nil
-                        start = cycle
-                        frames = 0; bytes = 0; fps = 0; kbps = 0
+                        previewLease = ticket
                         streaming = true
                     }
                     if let patch = response.desired_camera_state, let revision = response.calibration_revision,
@@ -577,37 +640,20 @@ extension CameraCapture {
                         applied = revision
                     }
                     try Task.checkCancellation()
-                    if !engine.cameraBusy {
-                        guard await driver.enablePreview() else {
-                            issue = "Video preview unavailable. Still captures remain available."
-                            try await Task.sleep(for: .seconds(1))
-                            continue
-                        }
-                        if let jpeg = await driver.sampler.sample(angle: angle), !engine.cameraBusy {
-                            try Task.checkCancellation()
-                            try await api.streamFrame(jpeg, lease: ticket)
-                            frames += 1
-                            bytes += jpeg.count
-                        }
-                    }
-                    if cycle-start >= 2 {
-                        fps = Double(frames)/(cycle-start)
-                        kbps = Double(bytes)*0.008/(cycle-start)
-                        start = cycle; frames = 0; bytes = 0
-                    }
                 } else if lease != nil {
+                    previewLease = nil
                     streaming = false
                     driver.endPreview()
                     lease = nil
                 }
             } catch {
-                if lease != nil { streaming = false; driver.endPreview(); lease = nil }
+                if lease != nil { previewLease = nil; streaming = false; driver.endPreview(); lease = nil }
                 if let error = error as? StationError, error == .server(404) { return }
             }
-            let thermal = ProcessInfo.processInfo.thermalState
-            let period = lease == nil ? 1.5 : thermal == .nominal && !ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.32 : 0.75
+            let period = lease == nil ? 1.5 : 0.14
             let elapsed = ProcessInfo.processInfo.systemUptime - cycle
             try? await Task.sleep(for: .seconds(max(0.05, period - elapsed)))
         }
+        _ = await sender
     }
 }
